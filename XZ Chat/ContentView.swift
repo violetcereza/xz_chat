@@ -8,17 +8,19 @@
 import SwiftUI
 
 struct ContentView: View {
+    private let client = ZulipClient(
+        baseURL: ZulipConfig.serverURL,
+        email: ZulipConfig.email,
+        apiKey: ZulipConfig.apiKey
+    )
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
-        }
-        .padding()
+        ChannelListView(client: client)
     }
 }
 
-#Preview {
-    ContentView()
+struct ContentView_Previews: PreviewProvider {
+    static var previews: some View {
+        ChannelListView(client: .preview, channels: Channel.samples)
+    }
 }
