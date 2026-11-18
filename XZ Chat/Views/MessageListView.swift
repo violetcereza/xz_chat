@@ -4,10 +4,11 @@ struct MessageListView: View {
     @State var model: MessageListModel
     // SwiftUI updates this ID as the user scrolls and preserves its position on relayout.
     @State private var centeredMessageID: Message.ID?
+    @State private var currentUserID: Int?
 
     var body: some View {
         GeometryReader { geometry in
-            listContent(maxBubbleWidth: min(480, max(0, geometry.size.width - 32) * 0.85))
+            listContent(maxBubbleWidth: min(480, max(0, geometry.size.width - 72) * 0.85))
                 .scrollDismissesKeyboard(.immediately)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     MessageComposerView(
@@ -20,6 +21,7 @@ struct MessageListView: View {
         .navigationTitle(model.topic ?? "#\(model.channel.name)")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.startPolling() }
+        .task { currentUserID = try? await model.client.currentUserID() }
         .onDisappear { model.stopPolling() }
         .background(Color(.systemBackground))
     }
@@ -56,12 +58,22 @@ struct MessageListView: View {
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 8)
                         }
-                        MessageBubbleView(
-                            message: message,
-                            joinsPrevious: joinsPrevious,
-                            joinsNext: joinsNext,
-                            maxWidth: maxBubbleWidth
-                        )
+                        let isOutgoing = message.sender_id == currentUserID
+                        HStack(alignment: .bottom, spacing: 8) {
+                            if isOutgoing { Spacer(minLength: 0) }
+                            if !isOutgoing {
+                                MessageAvatarView(message: message, baseURL: model.client.baseURL)
+                                    .opacity(joinsNext ? 0 : 1)
+                            }
+                            MessageBubbleView(
+                                message: message,
+                                joinsPrevious: joinsPrevious,
+                                joinsNext: joinsNext,
+                                isOutgoing: isOutgoing,
+                                maxWidth: maxBubbleWidth
+                            )
+                            if !isOutgoing { Spacer(minLength: 0) }
+                        }
                         .padding(.top, joinsPrevious ? 2 : 12)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,6 +125,7 @@ private struct MessageBubbleView: View {
     let message: Message
     let joinsPrevious: Bool
     let joinsNext: Bool
+    let isOutgoing: Bool
     let maxWidth: CGFloat
 
     private var senderColor: Color {
@@ -123,10 +136,10 @@ private struct MessageBubbleView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if !joinsPrevious {
+            if !joinsPrevious && !isOutgoing {
                 Text(message.sender_full_name)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(senderColor)
+                    .foregroundStyle(isOutgoing ? .white : senderColor)
             }
 
             let attributed = try? AttributedString(
@@ -135,12 +148,13 @@ private struct MessageBubbleView: View {
             )
             Text(attributed ?? AttributedString(message.content))
                 .font(.body)
-                .foregroundStyle(.primary)
+                .foregroundStyle(isOutgoing ? Color.white : Color.primary)
+                .tint(isOutgoing ? .white : .accentColor)
 
             Text(Date(timeIntervalSince1970: TimeInterval(message.timestamp)),
                  format: .dateTime.hour().minute())
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isOutgoing ? Color.white.opacity(0.8) : Color.secondary)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 12)
@@ -148,15 +162,50 @@ private struct MessageBubbleView: View {
         .background {
             // Only the sender-side corners join adjacent messages.
             UnevenRoundedRectangle(
-                topLeadingRadius: joinsPrevious ? 0 : 18,
-                bottomLeadingRadius: joinsNext ? 0 : 18,
-                bottomTrailingRadius: 18,
-                topTrailingRadius: 18
+                topLeadingRadius: !isOutgoing && joinsPrevious ? 3 : 18,
+                bottomLeadingRadius: !isOutgoing && joinsNext ? 3 : 18,
+                bottomTrailingRadius: isOutgoing && joinsNext ? 3 : 18,
+                topTrailingRadius: isOutgoing && joinsPrevious ? 3 : 18
             )
-            .fill(Color(.secondarySystemBackground))
+            .fill(isOutgoing ? Color(red: 0.05, green: 0.32, blue: 0.78) : Color(.secondarySystemBackground))
         }
         // Apply the limit outside the background so short bubbles hug their content.
-        .frame(maxWidth: maxWidth, alignment: .leading)
+        .frame(maxWidth: maxWidth, alignment: isOutgoing ? .trailing : .leading)
+    }
+}
+
+private struct MessageAvatarView: View {
+    let message: Message
+    let baseURL: URL
+
+    private var avatarURL: URL? {
+        guard let path = message.avatar_url, !path.isEmpty else { return nil }
+        return URL(string: path, relativeTo: baseURL)?.absoluteURL
+    }
+
+    private var initials: String {
+        message.sender_full_name.split(separator: " ").prefix(2)
+            .compactMap { $0.first }.map(String.init).joined().uppercased()
+    }
+
+    var body: some View {
+        AsyncImage(url: avatarURL) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFill()
+            } else {
+                Circle()
+                    .fill(Color(hue: Double(message.sender_id.magnitude % 12) / 12,
+                                saturation: 0.35, brightness: 0.85))
+                    .overlay {
+                        Text(initials)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.black)
+                    }
+            }
+        }
+        .frame(width: 32, height: 32)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
     }
 }
 

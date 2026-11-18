@@ -67,6 +67,13 @@ final class ZulipClient {
         return data
     }
 
+    func currentUserID() async throws -> Int {
+        if useMock { return MockData.currentUserID }
+        struct Profile: Decodable { let user_id: Int }
+        let data = try await request("GET", "users/me")
+        return try JSONDecoder().decode(Profile.self, from: data).user_id
+    }
+
     func channels() async throws -> [Channel] {
         if useMock { await mockDelay(); return MockStore.shared.channels() }
         struct R: Decodable { let subscriptions: [Channel] }
