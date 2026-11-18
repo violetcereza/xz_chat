@@ -31,8 +31,12 @@ struct MessageComposerView: View {
 
             VStack(spacing: 0) {
                 if showsTopic {
-                    topicBanner
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    ComposerTopicBanner(topic: topic) {
+                        pinTopic()
+                        isEditingTopic = true
+                        isMessageFocused = false
+                    }
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
                 messageField
             }
@@ -74,14 +78,6 @@ struct MessageComposerView: View {
             }
             .presentationDetents([.height(180)])
             .presentationDragIndicator(.visible)
-        }
-    }
-
-    private var topicBanner: some View {
-        ComposerTopicBanner(topic: topic) {
-            pinTopic()
-            isEditingTopic = true
-            isMessageFocused = false
         }
     }
 

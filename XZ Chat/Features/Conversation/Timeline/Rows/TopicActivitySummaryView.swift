@@ -4,6 +4,7 @@ struct TopicActivitySummaryView: View {
     let row: TimelineRow
     let baseURL: URL
     let onOpenFeed: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 10.5
 
     var body: some View {
@@ -36,7 +37,7 @@ struct TopicActivitySummaryView: View {
                     .scaleEffect(0.7)
                     .frame(width: 22.4, height: 22.4)
                     .saturation(0)
-                    .brightness(0.1) // this should be reversed for dark mode
+                    .brightness(colorScheme == .dark ? -0.1 : 0.1)
                     .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.4))
             }
         }

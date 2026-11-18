@@ -16,7 +16,7 @@ struct ComposerTopicBanner: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 36)
-            .background(.white.opacity(1), in: Capsule())
+            .background(Color(.systemBackground), in: Capsule())
             .overlay {
                 Capsule()
                     .strokeBorder(
