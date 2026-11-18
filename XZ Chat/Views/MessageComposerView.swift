@@ -31,7 +31,9 @@ struct MessageComposerView: View {
                     onSend(text, topic)
                 }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.height(112)])
+            .presentationCornerRadius(24)
+            .presentationBackground(Color(.systemBackground))
             .presentationDragIndicator(.visible)
         }
     }
@@ -92,67 +94,62 @@ private struct ExpandedSheet: View {
     @FocusState private var focused: Field?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                // Topic
-                HStack(spacing: 8) {
-                    Text("Topic")
-                        .font(.subheadline.weight(.semibold))
-                    TextField("Topic", text: $topic)
-                        .textFieldStyle(.plain)
-                        .focused($focused, equals: .topic)
-                        .disabled(!allowsTopicEditing)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Color(.systemGray5), in: Capsule())
-                    Spacer(minLength: 0)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            // The topic pill is the only label above the draft.
+            HStack(spacing: 8) {
+                TextField("Topic", text: $topic)
+                    .textFieldStyle(.plain)
+                    .focused($focused, equals: .topic)
+                    .disabled(!allowsTopicEditing)
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(Color(.systemGray5), in: Capsule())
+                    .accessibilityLabel("Topic")
 
-                // Message
+                Spacer(minLength: 0)
+            }
+
+            // Message row with send
+            HStack(spacing: 8) {
                 TextField("Message", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
-                    .lineLimit(3...8)
+                    .lineLimit(1)
                     .focused($focused, equals: .message)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 12)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlayGlassRounded()
+                    .font(.body)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
 
-                HStack {
-                    Spacer()
-                    Button(action: sendIfAllowed) {
-                        Label("Send", systemImage: "paperplane.fill")
-                    }
-                    .disabled(!canSend)
+                Button(action: sendIfAllowed) {
+                    Image(systemName: "paperplane")
+                        .font(.system(size: 21, weight: .regular))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 44, height: 44)
                 }
+                .disabled(!canSend)
+                .accessibilityLabel("Send")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 16)
-            .navigationTitle("New message")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
-                }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color(.systemBackground))
+        .task {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            focused = .message
+        }
+        .onKeyPress(.return, phases: .down) { press in
+            if press.modifiers.contains(.shift) {
+                draft.append("\n")
+            } else if canSend {
+                sendIfAllowed()
             }
-            .task {
-                // Small delay ensures field exists before focusing
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                focused = .message
-            }
-            .onKeyPress(.return, phases: .down) { press in
-                if press.modifiers.contains(.shift) {
-                    draft.append("\n")
-                } else if canSend {
-                    sendIfAllowed()
-                }
-                return .handled
-            }
-            .onKeyPress(.escape) {
-                onCancel()
-                return .handled
-            }
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            onCancel()
+            return .handled
         }
     }
 
@@ -197,3 +194,4 @@ private extension View {
         onSend: { _, _ in }
     )
 }
+
