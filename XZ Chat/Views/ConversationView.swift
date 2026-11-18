@@ -70,7 +70,7 @@ struct ConversationView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposerView(
-                suggestedTopic: composerTopic, allowsTopicEditing: selectedTopic == nil,
+                suggestedTopic: composerTopic,
                 onSend: sendMessage
             )
         }
@@ -380,21 +380,6 @@ struct MessageAvatarView: View {
 
 struct ConversationView_Previews: PreviewProvider {
     static var previews: some View {
-        Group {
-            NavigationStack {
-                ConversationView(model: MessageListModel(
-                    client: .preview, channel: Channel.samples[0],
-                    topic: "general chat", messages: Message.samples))
-            }
-            .previewDisplayName("Topic view")
-
-            NavigationStack {
-                ConversationView(model: MessageListModel(
-                    client: .preview, channel: Channel.samples[0],
-                    topic: nil, messages: Message.samples))
-            }
-            .previewDisplayName("Channel feed")
-        }
+        ConversationPreview.previews
     }
 }
-

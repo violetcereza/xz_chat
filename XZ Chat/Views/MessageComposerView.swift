@@ -1,197 +1,219 @@
 import SwiftUI
-import UIKit
 
 struct MessageComposerView: View {
     @State private var draft = ""
-    @State private var topic = "general chat"
-    @State private var isComposing = false
+    @State private var draftTopic: String?
+    @State private var isEditingTopic = false
+    @FocusState private var isMessageFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     let suggestedTopic: String
-    let allowsTopicEditing: Bool
     let onSend: (_ text: String, _ topic: String) -> Void
 
+    private var topic: String { draftTopic ?? normalizedTopic(suggestedTopic) }
+    private var showsTopic: Bool { isMessageFocused || !draft.isEmpty || isEditingTopic }
+    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    // Match Signal's subtle light/dark tint while leaving edge lighting to native glass.
+    private var composerGlass: Glass {
+        .regular.tint(colorScheme == .dark ? .black.opacity(0.2) : .white.opacity(0.12))
+    }
+
     var body: some View {
-        CollapsedRow(
-            draft: draft,
-            onTapCompose: { isComposing = true },
-            onAttach: { /* attach action */ },
-            onVoice: { isComposing = true }
-        )
-        .onChange(of: suggestedTopic, initial: true) { _, value in
-            topic = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "general chat" : value
-        }
-        .sheet(isPresented: $isComposing) {
-            ExpandedSheet(
-                draft: $draft,
-                topic: $topic,
-                allowsTopicEditing: allowsTopicEditing,
-                onCancel: { isComposing = false },
-                onSend: { text, topic in
-                    isComposing = false
-                    onSend(text, topic)
+        HStack(alignment: .bottom, spacing: 8) {
+            // Visual placeholders until attachment and recording actions are implemented.
+            Image(systemName: "plus")
+                .font(.title2)
+                .frame(width: 44, height: 44)
+                .glassEffect(composerGlass, in: Circle())
+                .accessibilityHidden(true)
+
+            VStack(spacing: 0) {
+                if showsTopic {
+                    topicBanner
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
-            )
-            .presentationDetents([.height(112)])
-            .presentationCornerRadius(24)
-            .presentationBackground(Color(.systemBackground))
+                messageField
+            }
+            .glassEffect(composerGlass.interactive(), in: RoundedRectangle(cornerRadius: 22))
+
+            if canSend {
+                Button(action: send) {
+                    Image(systemName: "arrow.up")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color.accentColor, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send message")
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.25), value: showsTopic)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.25), value: canSend)
+        .onChange(of: isMessageFocused) { _, focused in
+            if focused {
+                pinTopic()
+            } else {
+                releaseTopicIfIdle()
+            }
+        }
+        .onChange(of: draft) { _, value in
+            if !value.isEmpty { pinTopic() }
+            releaseTopicIfIdle()
+        }
+        .sheet(isPresented: $isEditingTopic, onDismiss: {
+            isMessageFocused = true
+        }) {
+            ComposerTopicEditor(topic: topic) { value in
+                draftTopic = normalizedTopic(value)
+            }
+            .presentationDetents([.height(180)])
             .presentationDragIndicator(.visible)
         }
     }
-}
 
-private struct CollapsedRow: View {
-    let draft: String
-    let onTapCompose: () -> Void
-    let onAttach: () -> Void
-    let onVoice: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            // Attach
-            Button(action: onAttach) {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .semibold))
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlayGlass()
-            }
-            .accessibilityLabel("Attach")
-
-            // Compose capsule with embedded voice icon (taps open sheet)
-            Button(action: onTapCompose) {
-                HStack(spacing: 8) {
-                    Text(draft.isEmpty ? "Message" : draft)
-                        .foregroundStyle(draft.isEmpty ? .secondary : .primary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "waveform")
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 10)
-                .padding(.horizontal, 12)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlayGlass()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Message")
-            .accessibilityHint("Opens the message composer")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-    }
-}
-
-private struct ExpandedSheet: View {
-    @Binding var draft: String
-    @Binding var topic: String
-
-    let allowsTopicEditing: Bool
-    let onCancel: () -> Void
-    let onSend: (_ text: String, _ topic: String) -> Void
-
-    private enum Field { case topic, message }
-    @FocusState private var focused: Field?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // The topic pill is the only label above the draft.
+    private var topicBanner: some View {
+        Button {
+            pinTopic()
+            isEditingTopic = true
+            isMessageFocused = false
+        } label: {
             HStack(spacing: 8) {
-                TextField("Topic", text: $topic)
-                    .textFieldStyle(.plain)
-                    .focused($focused, equals: .topic)
-                    .disabled(!allowsTopicEditing)
+                Text(topic)
                     .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(Color(.systemGray5), in: Capsule())
-                    .accessibilityLabel("Topic")
-
-                Spacer(minLength: 0)
-            }
-
-            // Message row with send
-            HStack(spacing: 8) {
-                TextField("Message", text: $draft, axis: .vertical)
-                    .textFieldStyle(.plain)
                     .lineLimit(1)
-                    .focused($focused, equals: .message)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "pencil")
                     .font(.body)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-
-                Button(action: sendIfAllowed) {
-                    Image(systemName: "paperplane")
-                        .font(.system(size: 21, weight: .regular))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 44, height: 44)
-                }
-                .disabled(!canSend)
-                .accessibilityLabel("Send")
             }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(.systemBackground))
-        .task {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            focused = .message
-        }
-        .onKeyPress(.return, phases: .down) { press in
-            if press.modifiers.contains(.shift) {
-                draft.append("\n")
-            } else if canSend {
-                sendIfAllowed()
-            }
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            onCancel()
-            return .handled
-        }
-    }
-
-    private var canSend: Bool {
-        !draft.isEmpty && !topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private func sendIfAllowed() {
-        guard canSend else { return }
-        let text = draft
-        let destination = topic
-        draft = ""
-        onSend(text, destination)
-    }
-}
-
-private extension View {
-    func overlayGlass() -> some View {
-        self
-            .overlay(
+//            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(.white.opacity(1), in: Capsule())
+            .overlay {
                 Capsule()
-                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-            )
-            .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 6)
-            .clipShape(Capsule())
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.gray.opacity(0.5), .gray.opacity(0.2)],
+                            startPoint: .center,
+                            endPoint: .trailing
+                        ),
+                        lineWidth: 1
+                    )
+            }
+            .padding(.horizontal, 6)
+            .padding(.top, 6)
+//            .padding(.bottom, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit topic: \(topic)")
     }
 
-    func overlayGlassRounded() -> some View {
-        self
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5)
-            )
-            .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 6)
+    private var messageField: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            TextField("Message", text: $draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .lineLimit(1...5)
+                .focused($isMessageFocused)
+                .padding(.vertical, 11)
+                .padding(.leading, 16)
+                .padding(.trailing, canSend ? 16 : 0)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .onKeyPress(.return, phases: .down) { press in
+                    // Let the editor insert Shift-Return at the current selection.
+                    guard !press.modifiers.contains(.shift) else { return .ignored }
+                    send()
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    isMessageFocused = false
+                    return .handled
+                }
+
+            if !canSend {
+                Image(systemName: "mic")
+                    .font(.title2)
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func pinTopic() {
+        if draftTopic == nil { draftTopic = normalizedTopic(suggestedTopic) }
+    }
+
+    private func releaseTopicIfIdle() {
+        if !isMessageFocused && draft.isEmpty && !isEditingTopic {
+            draftTopic = nil
+        }
+    }
+
+    private func normalizedTopic(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "general chat" : trimmed
+    }
+
+    private func send() {
+        guard canSend else { return }
+        onSend(draft, topic)
+        draft = ""
+        draftTopic = nil
+        if isMessageFocused { pinTopic() }
     }
 }
 
-#Preview("Composer") {
-    MessageComposerView(
-        suggestedTopic: "general chat",
-        allowsTopicEditing: true,
-        onSend: { _, _ in }
-    )
+private struct ComposerTopicEditor: View {
+    @State private var editedTopic: String
+    @FocusState private var isFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    let onSave: (String) -> Void
+
+    init(topic: String, onSave: @escaping (String) -> Void) {
+        _editedTopic = State(initialValue: topic)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            TextField("general chat", text: $editedTopic)
+                .textFieldStyle(.roundedBorder)
+                .focused($isFocused)
+                .submitLabel(.done)
+                .onSubmit(save)
+                .accessibilityLabel("Topic")
+                .padding()
+                .frame(maxHeight: .infinity, alignment: .top)
+                .navigationTitle("Topic")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", action: save)
+                    }
+                }
+        }
+        .onAppear { isFocused = true }
+    }
+
+    private func save() {
+        onSave(editedTopic)
+        dismiss()
+    }
 }
 
+struct MessageComposerView_Previews: PreviewProvider {
+    static var previews: some View {
+        ConversationPreview.previews
+    }
+}
