@@ -13,20 +13,27 @@ final class MessageListModel {
     var messages: [Message] = []
     let client: ZulipClient
     let channel: Channel
-    let topic: String?   // nil = whole channel feed
+    var topic: String?   // Display filter; changing it never replaces the channel history.
+    private let initialTopic: String?
     private var pollTask: Task<Void, Never>?
 
     init(client: ZulipClient, channel: Channel, topic: String?, messages: [Message] = []) {
         self.client = client
         self.channel = channel
         self.topic = topic
+        self.initialTopic = topic
         self.messages = messages
     }
 
     struct TimelineRow: Identifiable {
         let message: Message
         var summarizedMessages: [Message]
-        var id: Int { message.id }
+        nonisolated enum ID: Hashable, Sendable {
+            case message(Int)
+            case summary(Int)
+        }
+
+        var id: ID { isSummary ? .summary(message.id) : .message(message.id) }
         var isSummary: Bool { !summarizedMessages.isEmpty }
 
         var topics: [String] {
@@ -45,6 +52,10 @@ final class MessageListModel {
 
     /// All off-topic activity between selected-topic messages shares one summary.
     var timelineRows: [TimelineRow] {
+        Self.timelineRows(messages: messages, topic: topic)
+    }
+
+    static func timelineRows(messages: [Message], topic: String?) -> [TimelineRow] {
         var rows: [TimelineRow] = []
         for message in messages {
             if let topic, message.subject != topic {
@@ -64,14 +75,22 @@ final class MessageListModel {
         guard pollTask == nil else { return }
         pollTask = Task {
             while !Task.isCancelled {
-                if let m = try? await client.messages(channel: channel.name, topic: topic) {
-                    if topic != nil, let first = m.first {
-                        if let context = try? await client.channelContext(channel: channel.name, startingAt: first.id) {
-                            messages = context
-                        }
+                do {
+                    let incoming: [Message]
+                    if let first = messages.first {
+                        incoming = try await client.channelContext(channel: channel.name, startingAt: first.id)
                     } else {
-                        messages = m
+                        let initial = try await client.messages(channel: channel.name, topic: initialTopic)
+                        if initialTopic != nil, let first = initial.first {
+                            incoming = try await client.channelContext(channel: channel.name, startingAt: first.id)
+                        } else {
+                            incoming = initial
+                        }
                     }
+                    try Task.checkCancellation()
+                    messages = incoming
+                } catch {
+                    // Keep the visible history on transient network failure.
                 }
                 try? await Task.sleep(for: .seconds(3))
             }

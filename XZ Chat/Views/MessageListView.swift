@@ -2,157 +2,233 @@ import SwiftUI
 
 struct MessageListView: View {
     @State var model: MessageListModel
-    // SwiftUI updates this ID as the user scrolls and preserves its position on relayout.
-    @State private var centeredMessageID: Message.ID?
+    @State private var selectedTopic: String?
     @State private var currentUserID: Int?
+    @State private var centerMessageID: TimelineID?
+    @State private var navigationAnchorID: TimelineID?
+    @State private var position = ScrollPosition()
+    @State private var viewport = TimelineViewport()
+    @State private var layout = TimelineLayout()
+    @State private var timelineOrigin: CGFloat = 0
+    @State private var contentExtent: CGFloat = 0
+    @State private var isTransitioning = false
+    @State private var settlement: TimelineScrollSettlement?
+    @State private var hasPositionedInitially = false
+
+    init(model: MessageListModel) {
+        _model = State(initialValue: model)
+        _selectedTopic = State(initialValue: model.topic)
+    }
 
     var body: some View {
         GeometryReader { geometry in
-            listContent(maxBubbleWidth: min(480, max(0, geometry.size.width - 72) * 0.85))
-                .scrollDismissesKeyboard(.immediately)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    MessageComposerView(
-                        suggestedTopic: composerTopic,
-                        allowsTopicEditing: model.topic == nil,
-                        onSend: sendMessage
-                    )
-                }
+            ScrollView {
+                MessageTimelineView(
+                    messages: model.messages, topic: selectedTopic,
+                    geometry: timelineGeometry(size: geometry.size),
+                    anchorMessageID: navigationAnchorID ?? centerMessageID,
+                    currentUserID: currentUserID, baseURL: model.client.baseURL,
+                    onNavigate: switchMode, onPrepare: prepareLayout,
+                    onApply: applyLayout, onComplete: completeLayout
+                )
+                .offset(y: displayedOrigin)
+                .frame(height: max(geometry.size.height, contentExtent), alignment: .top)
+            }
+            .scrollPosition($position)
+            .scrollDisabled(isTransitioning || navigationAnchorID != nil || settlement != nil)
+            .scrollDismissesKeyboard(.immediately)
+            .transaction { $0.scrollContentOffsetAdjustmentBehavior = .disabled }
+            .onScrollGeometryChange(for: TimelineScrollGeometry.self) { value in
+                TimelineScrollGeometry(
+                    offset: value.contentOffset.y, size: value.containerSize,
+                    contentHeight: value.contentSize.height, insets: value.contentInsets
+                )
+            } action: { _, value in
+                viewport.contentOffset = value.offset
+                viewport.size = value.size
+                viewport.insets = value.insets
+                advanceSettlement(value)
+                updateCenter()
+            }
         }
-        .navigationTitle(model.topic ?? "#\(model.channel.name)")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            MessageComposerView(
+                suggestedTopic: composerTopic, allowsTopicEditing: selectedTopic == nil,
+                onSend: sendMessage
+            )
+        }
+        .navigationTitle(selectedTopic ?? "#\(model.channel.name)")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if selectedTopic != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("All messages") { switchMode(to: nil, fixedMessageID: firstVisibleMessageID) }
+                        .disabled(isTransitioning || navigationAnchorID != nil || settlement != nil)
+                }
+            }
+        }
         .onAppear { model.startPolling() }
         .task { currentUserID = try? await model.client.currentUserID() }
-        .onDisappear { model.stopPolling() }
+        .onDisappear {
+            model.stopPolling()
+            isTransitioning = false
+        }
         .background(Color(.systemBackground))
     }
 
+    private var displayedOrigin: CGFloat {
+        // During rebasing, compensate the *observed* offset, not a requested offset.
+        // This keeps content stationary even if SwiftUI applies scrolling a layout later.
+        if let settlement, settlement.preservesPosition {
+            return settlement.screenOrigin + viewport.contentOffset
+        }
+        return timelineOrigin
+    }
+
+    private func timelineGeometry(size: CGSize) -> TimelineViewport {
+        var result = viewport
+        result.size = size
+        result.isSettling = settlement != nil
+        return result
+    }
+
     private var composerTopic: String {
-        let topic = model.topic
-            ?? model.messages.first(where: { $0.id == centeredMessageID })?.subject
-        guard let topic, !topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return "general chat"
-        }
-        return topic
+        let message = model.messages.first { TimelineID.message($0.id) == centerMessageID }
+        let topic = selectedTopic ?? message?.subject
+        return topic?.isEmpty == false ? topic ?? "general chat" : "general chat"
     }
 
-    // MARK: - List Content
+    private func screenY(_ frame: CGRect) -> CGFloat {
+        displayedOrigin + frame.midY - viewport.contentOffset - viewport.insets.top
+    }
 
-    private func listContent(maxBubbleWidth: CGFloat) -> some View {
-        let rows = model.timelineRows
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                // One stable child per message, even when a topic header is present.
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    let message = row.message
-                    let previous = index > 0 && !rows[index - 1].isSummary ? rows[index - 1].message : nil
-                    let next = index + 1 < rows.count && !rows[index + 1].isSummary ? rows[index + 1].message : nil
-                    let joinsPrevious = previous?.sender_id == message.sender_id
-                        && previous?.subject == message.subject
-                    let joinsNext = next?.sender_id == message.sender_id
-                        && next?.subject == message.subject
-                    VStack(alignment: .leading, spacing: 0) {
-                        if row.isSummary {
-                            TopicActivitySummaryView(
-                                row: row, client: model.client, channel: model.channel
-                            )
-                            .padding(.vertical, 20)
-                        } else {
-                        if model.topic == nil,
-                           previous == nil || previous?.subject != message.subject,
-                           let topic = message.subject, !topic.isEmpty {
-                            NavigationLink {
-                                MessageListView(model: .init(
-                                    client: model.client,
-                                    channel: model.channel,
-                                    topic: topic
-                                ))
-                            } label: {
-                                Text(topic)
-                                    .font(.footnote.bold())
-                                    .textCase(.lowercase)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.top, 8)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Opens this topic")
-                        }
-                        let isOutgoing = message.sender_id == currentUserID
-                        HStack(alignment: .bottom, spacing: 8) {
-                            if isOutgoing { Spacer(minLength: 0) }
-                            if !isOutgoing {
-                                MessageAvatarView(message: message, baseURL: model.client.baseURL)
-                                    .opacity(joinsNext ? 0 : 1)
-                            }
-                            MessageBubbleView(
-                                message: message,
-                                joinsPrevious: joinsPrevious,
-                                joinsNext: joinsNext,
-                                isOutgoing: isOutgoing,
-                                maxWidth: maxBubbleWidth
-                            )
-                            if !isOutgoing { Spacer(minLength: 0) }
-                        }
-                        .padding(.top, index > 0 && rows[index - 1].isSummary ? 0 : (joinsPrevious ? 2 : 12))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, row.isSummary ? 0 : 16)
-                    .id(message.id)
-                }
+    private func updateCenter() {
+        guard !isTransitioning, settlement == nil else { return }
+        let center = viewport.size.height / 2
+        centerMessageID = layout.bubbles.min {
+            abs(screenY($0.value) - center) < abs(screenY($1.value) - center)
+        }?.key
+    }
+
+    private var firstVisibleMessageID: TimelineID? {
+        layout.bubbles.filter {
+            screenY($0.value) + $0.value.height / 2 >= 0
+                && screenY($0.value) - $0.value.height / 2 <= viewport.size.height
+        }.min {
+            $0.value.minY < $1.value.minY
+        }?.key
+    }
+
+    private func switchMode(to topic: String?, fixedMessageID: TimelineID?) {
+        guard !isTransitioning, navigationAnchorID == nil,
+              settlement == nil, topic != selectedTopic else { return }
+        // The tapped control chooses its adjacent message. Keep that request separate
+        // from center tracking so geometry updates cannot replace it before measurement.
+        navigationAnchorID = fixedMessageID ?? firstVisibleMessageID
+        selectedTopic = topic
+    }
+
+    private func prepareLayout(_ change: TimelineLayoutChange) {
+        isTransitioning = true
+        // Keep the old scroll bounds until both layout and translation have finished.
+        contentExtent = max(contentExtent, change.next.height + max(0, timelineOrigin),
+                            viewport.contentOffset + viewport.insets.top + viewport.size.height)
+    }
+
+    private func applyLayout(_ change: TimelineLayoutChange) {
+        timelineOrigin += change.anchorDisplacement
+        layout = change.next
+        if let anchor = change.anchor { centerMessageID = anchor }
+    }
+
+    private func completeLayout() {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+        withTransaction(transaction) {
+            if !hasPositionedInitially, let last = layout.bubbles.max(by: { $0.value.midY < $1.value.midY }) {
+                hasPositionedInitially = true
+                centerMessageID = last.key
+                let offset = max(-viewport.insets.top, last.value.midY - viewport.size.height / 2 - viewport.insets.top)
+                beginSettlement(offset: offset, origin: 0, preservesPosition: false)
+            } else if timelineOrigin < 0 {
+                // Move a negative timeline origin into the native scroll offset once.
+                let offset = viewport.contentOffset - timelineOrigin
+                beginSettlement(offset: offset, origin: 0, preservesPosition: true)
+            } else {
+                contentExtent = max(timelineOrigin + layout.height,
+                                    viewport.contentOffset + viewport.insets.top + viewport.size.height)
             }
-            .scrollTargetLayout()
-            .padding(.bottom, 8)
-        }
-        .scrollPosition(id: $centeredMessageID, anchor: .center)
-        .onChange(of: rows.map(\.id), initial: true) { oldIDs, newIDs in
-            preserveCenter(from: oldIDs, to: newIDs)
+            isTransitioning = false
+            navigationAnchorID = nil
         }
     }
 
-    private func preserveCenter(from oldIDs: [Message.ID], to newIDs: [Message.ID]) {
-        guard let centeredMessageID else {
-            // Choose an initial position only; incoming and sent messages don't move it.
-            self.centeredMessageID = model.timelineRows.last(where: { !$0.isSummary })?.id ?? newIDs.last
-            return
+    private func beginSettlement(offset: CGFloat, origin: CGFloat, preservesPosition: Bool) {
+        contentExtent = max(origin + layout.height, offset + viewport.insets.top + viewport.size.height)
+        settlement = TimelineScrollSettlement(
+            offset: offset, origin: origin,
+            screenOrigin: timelineOrigin - viewport.contentOffset,
+            preservesPosition: preservesPosition
+        )
+        // ScrollPosition points include the top content inset; ScrollGeometry offsets do not.
+        Task { @MainActor in
+            await Task.yield()
+            guard let settlement else { return }
+            if abs(viewport.contentOffset - settlement.offset) < 0.5 {
+                finishSettlement()
+            } else {
+                position.scrollTo(y: settlement.offset + viewport.insets.top)
+            }
         }
-        guard !newIDs.contains(centeredMessageID) else { return }
+    }
 
-        // A refresh can remove the anchor. Prefer its closest surviving neighbor
-        // in the previous ordering rather than jumping to the newest message.
-        let survivingIDs = Set(newIDs)
-        if let previousIndex = oldIDs.firstIndex(of: centeredMessageID),
-           let neighbor = oldIDs.enumerated()
-            .filter({ survivingIDs.contains($0.element) })
-            .min(by: { abs($0.offset - previousIndex) < abs($1.offset - previousIndex) }) {
-            self.centeredMessageID = neighbor.element
-        } else {
-            self.centeredMessageID = newIDs.first
+    private func advanceSettlement(_ metrics: TimelineScrollGeometry) {
+        guard let settlement else { return }
+        if abs(metrics.offset - settlement.offset) < 0.5 {
+            finishSettlement()
+        } else if metrics.contentHeight - metrics.size.height - metrics.insets.top >= settlement.offset - 0.5 {
+            position.scrollTo(y: settlement.offset + viewport.insets.top)
         }
+    }
+
+    private func finishSettlement() {
+        guard let settlement else { return }
+        timelineOrigin = settlement.origin
+        self.settlement = nil
+        position.isPositionedByUser = true
+        contentExtent = max(timelineOrigin + layout.height,
+                            viewport.contentOffset + viewport.insets.top + viewport.size.height)
     }
 
     private func sendMessage(_ text: String, topic: String) {
-        Task {
-            try? await model.client.send(channel: model.channel.name,
-                                         topic: topic,
-                                         content: text)
-        }
+        Task { try? await model.client.send(channel: model.channel.name, topic: topic, content: text) }
     }
 }
 
+private struct TimelineScrollSettlement {
+    let offset: CGFloat
+    let origin: CGFloat
+    let screenOrigin: CGFloat
+    let preservesPosition: Bool
+}
 
-private struct TopicActivitySummaryView: View {
+private struct TimelineScrollGeometry: Equatable {
+    let offset: CGFloat
+    let size: CGSize
+    let contentHeight: CGFloat
+    let insets: EdgeInsets
+}
+
+struct TopicActivitySummaryView: View {
     let row: MessageListModel.TimelineRow
-    let client: ZulipClient
-    let channel: Channel
+    let baseURL: URL
+    let onOpenFeed: () -> Void
     @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 10.5
 
     var body: some View {
         ScrollView(.horizontal) {
-            NavigationLink {
-                MessageListView(model: .init(
-                    client: client, channel: channel, topic: nil
-                ))
-            } label: {
+            Button(action: onOpenFeed) {
                 HStack(spacing: 8.4) {
                     participants
                     count
@@ -171,7 +247,7 @@ private struct TopicActivitySummaryView: View {
     private var participants: some View {
         HStack(spacing: -7) {
             ForEach(Array(row.participants.prefix(4)), id: \.sender_id) { message in
-                MessageAvatarView(message: message, baseURL: client.baseURL)
+                MessageAvatarView(message: message, baseURL: baseURL)
                     .scaleEffect(0.7)
                     .frame(width: 22.4, height: 22.4)
                     .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.4))
@@ -201,7 +277,7 @@ private struct TopicActivitySummaryView: View {
     }
 }
 
-private struct MessageBubbleView: View {
+struct MessageBubbleView: View {
     let message: Message
     let joinsPrevious: Bool
     let joinsNext: Bool
@@ -254,7 +330,7 @@ private struct MessageBubbleView: View {
     }
 }
 
-private struct MessageAvatarView: View {
+struct MessageAvatarView: View {
     let message: Message
     let baseURL: URL
 
