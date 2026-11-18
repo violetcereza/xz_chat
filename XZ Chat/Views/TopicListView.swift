@@ -19,11 +19,11 @@ struct TopicListView: View {
     var body: some View {
         List {
             NavigationLink("All messages") {
-                MessageListView(model: .init(client: client, channel: channel, topic: nil))
+                ConversationView(model: .init(client: client, channel: channel, topic: nil))
             }
             ForEach(topics) { t in
                 NavigationLink(t.name) {
-                    MessageListView(model: .init(client: client, channel: channel, topic: t.name))
+                    ConversationView(model: .init(client: client, channel: channel, topic: t.name))
                 }
             }
         }

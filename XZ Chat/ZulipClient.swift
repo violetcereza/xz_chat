@@ -20,7 +20,7 @@ struct Topic: Decodable, Identifiable, Hashable {
     var id: String { name }
 }
 
-struct Message: Decodable, Identifiable {
+struct Message: Decodable, Identifiable, Equatable {
     let id: Int
     let sender_full_name: String
     let sender_id: Int

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct MessageListView: View {
+struct ConversationView: View {
     @State var model: MessageListModel
     @State private var selectedTopic: String?
     @State private var currentUserID: Int?
@@ -365,12 +365,12 @@ struct MessageAvatarView: View {
     }
 }
 
-struct MessageListView_Previews: PreviewProvider {
+struct ConversationView_Previews: PreviewProvider {
     static var previews: some View {
         Group {
             // Topic view
             NavigationStack {
-                MessageListView(model: MessageListModel(
+                ConversationView(model: MessageListModel(
                     client: .preview, channel: Channel.samples[0],
                     topic: "general chat", messages: Message.samples))
             }
@@ -378,7 +378,7 @@ struct MessageListView_Previews: PreviewProvider {
 
             // Channel feed (shows topic field and topic headers)
             NavigationStack {
-                MessageListView(model: MessageListModel(
+                ConversationView(model: MessageListModel(
                     client: .preview, channel: Channel.samples[0],
                     topic: nil, messages: Message.samples))
             }
