@@ -3,6 +3,8 @@ import SwiftUI
 struct MessageListView: View {
     @State var model: MessageListModel
     @State private var composerActions: MessageComposerView.Actions?
+    @State private var isNearBottom = true
+    @State private var isUserScrolling = false
     @State private var scrollToBottomToken = UUID()
 
     var body: some View {
@@ -13,18 +15,20 @@ struct MessageListView: View {
                 }
                     .scrollDismissesKeyboard(.immediately)
                     .onScrollPhaseChange { _, phase in
+                        isUserScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
                         if phase == .interacting {
                             composerActions?.setComposing(false)
                         }
                     }
                     .onChange(of: model.messages.last?.id) { oldValue, newValue in
-                        if let newValue { proxy.scrollTo(newValue, anchor: .bottom) }
+                        guard newValue != nil, !isUserScrolling, oldValue == nil || isNearBottom else { return }
+                        proxy.scrollTo("bottom-spacer", anchor: .bottom)
                     }
                     .onChange(of: scrollToBottomToken) {
-                        if let lastID = model.messages.last?.id { proxy.scrollTo(lastID, anchor: .bottom) }
+                        proxy.scrollTo("bottom-spacer", anchor: .bottom)
                     }
             }
-
+            .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposerView(
                 showsTopicField: model.topic == nil,
                 onActionsChange: { composerActions = $0 },
@@ -46,6 +50,7 @@ struct MessageListView: View {
                     composerActions.setComposing(false)
                     return .handled
                 }
+            }
         }
         .navigationTitle(model.topic ?? "#\(model.channel.name)")
         .navigationBarTitleDisplayMode(.inline)
@@ -56,87 +61,49 @@ struct MessageListView: View {
 
     // MARK: - List Content
 
-    @ViewBuilder
     private func listContent(maxBubbleWidth: CGFloat) -> some View {
-        if model.topic == nil {
-            // Channel feed: group by contiguous topics with headers
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                    ForEach(groupedByContiguousTopic(), id: \.id) { section in
-                        if let header = section.header, !header.isEmpty {
-                            Text(header)
-                                .font(.footnote).bold()
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                // One stable child per message, even when a topic header is present.
+                ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, message in
+                    let previous = index > 0 ? model.messages[index - 1] : nil
+                    let next = index + 1 < model.messages.count ? model.messages[index + 1] : nil
+                    let joinsPrevious = previous?.sender_id == message.sender_id
+                        && previous?.subject == message.subject
+                    let joinsNext = next?.sender_id == message.sender_id
+                        && next?.subject == message.subject
+                    VStack(alignment: .leading, spacing: 0) {
+                        if model.topic == nil,
+                           previous == nil || previous?.subject != message.subject,
+                           let topic = message.subject, !topic.isEmpty {
+                            Text(topic)
+                                .font(.footnote.bold())
                                 .textCase(.lowercase)
                                 .foregroundStyle(.secondary)
-                                .padding(.horizontal)
                                 .padding(.top, 8)
                         }
-                        messageRows(section.messages, maxBubbleWidth: maxBubbleWidth)
+                        MessageBubbleView(
+                            message: message,
+                            joinsPrevious: joinsPrevious,
+                            joinsNext: joinsNext,
+                            maxWidth: maxBubbleWidth
+                        )
+                        .padding(.top, joinsPrevious ? 2 : 12)
                     }
-                    Color.clear.frame(height: 80) // spacer so composer doesn’t cover last items
-                        .id("bottom-spacer")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .id(message.id)
                 }
-            }
-        } else {
-            // Single-topic view
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    messageRows(model.messages, maxBubbleWidth: maxBubbleWidth)
-                    Color.clear.frame(height: 80)
-                        .id("bottom-spacer")
-                }
+                Color.clear.frame(height: 8)
+                    .id("bottom-spacer")
             }
         }
-    }
-
-    // MARK: - Message Row
-
-    private func messageRows(_ messages: [Message], maxBubbleWidth: CGFloat) -> some View {
-        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-            let joinsPrevious = index > 0 && messages[index - 1].sender_id == message.sender_id
-                && messages[index - 1].subject == message.subject
-            let joinsNext = index + 1 < messages.count && messages[index + 1].sender_id == message.sender_id
-                && messages[index + 1].subject == message.subject
-            MessageBubbleView(
-                message: message,
-                joinsPrevious: joinsPrevious,
-                joinsNext: joinsNext,
-                maxWidth: maxBubbleWidth
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
-            .padding(.top, joinsPrevious ? 2 : 12)
-            .id(message.id)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentSize.height + geometry.contentInsets.bottom
+                - geometry.contentOffset.y - geometry.containerSize.height < 60
+        } action: { _, nearBottom in
+            isNearBottom = nearBottom
         }
-    }
-
-    // MARK: - Grouping by contiguous topic
-
-    private struct TopicSection: Identifiable {
-        var id: Int? { messages.first?.id }
-        let header: String?
-        let messages: [Message]
-    }
-
-    private func groupedByContiguousTopic() -> [TopicSection] {
-        var sections: [TopicSection] = []
-        var currentTopic: String? = nil
-        var bucket: [Message] = []
-        for m in model.messages {
-            let t = m.subject ?? ""
-            if currentTopic == nil {
-                currentTopic = t
-                bucket = [m]
-            } else if t == currentTopic {
-                bucket.append(m)
-            } else {
-                sections.append(TopicSection(header: currentTopic, messages: bucket))
-                currentTopic = t
-                bucket = [m]
-            }
-        }
-        if !bucket.isEmpty { sections.append(TopicSection(header: currentTopic, messages: bucket)) }
-        return sections
     }
 
     private func sendMessage(_ text: String, topic: String) {
