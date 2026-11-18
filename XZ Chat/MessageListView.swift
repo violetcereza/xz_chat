@@ -2,61 +2,35 @@ import SwiftUI
 
 struct MessageListView: View {
     @State var model: MessageListModel
-    @State private var composerActions: MessageComposerView.Actions?
-    @State private var isNearBottom = true
-    @State private var isUserScrolling = false
-    @State private var scrollToBottomToken = UUID()
+    // SwiftUI updates this ID as the user scrolls and preserves its position on relayout.
+    @State private var centeredMessageID: Message.ID?
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            ScrollViewReader { proxy in
-                GeometryReader { geometry in
-                    listContent(maxBubbleWidth: min(480, max(0, geometry.size.width - 32) * 0.85))
+        GeometryReader { geometry in
+            listContent(maxBubbleWidth: min(480, max(0, geometry.size.width - 32) * 0.85))
+                .scrollDismissesKeyboard(.immediately)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    MessageComposerView(
+                        suggestedTopic: composerTopic,
+                        allowsTopicEditing: model.topic == nil,
+                        onSend: sendMessage
+                    )
                 }
-                    .scrollDismissesKeyboard(.immediately)
-                    .onScrollPhaseChange { _, phase in
-                        isUserScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
-                        if phase == .interacting {
-                            composerActions?.setComposing(false)
-                        }
-                    }
-                    .onChange(of: model.messages.last?.id) { oldValue, newValue in
-                        guard newValue != nil, !isUserScrolling, oldValue == nil || isNearBottom else { return }
-                        proxy.scrollTo("bottom-spacer", anchor: .bottom)
-                    }
-                    .onChange(of: scrollToBottomToken) {
-                        proxy.scrollTo("bottom-spacer", anchor: .bottom)
-                    }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-            MessageComposerView(
-                showsTopicField: model.topic == nil,
-                onActionsChange: { composerActions = $0 },
-                onSend: sendMessage
-            )
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-                .onKeyPress(.return, phases: .down) { press in
-                    guard let composerActions, composerActions.isComposing() else { return .ignored }
-                    if press.modifiers.contains(.shift) {
-                        composerActions.appendNewline()
-                    } else {
-                        composerActions.submit()
-                    }
-                    return .handled
-                }
-                .onKeyPress(.escape) {
-                    guard let composerActions, composerActions.isComposing() else { return .ignored }
-                    composerActions.setComposing(false)
-                    return .handled
-                }
-            }
         }
         .navigationTitle(model.topic ?? "#\(model.channel.name)")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.startPolling() }
         .onDisappear { model.stopPolling() }
         .background(Color(.systemBackground))
+    }
+
+    private var composerTopic: String {
+        let topic = model.topic
+            ?? model.messages.first(where: { $0.id == centeredMessageID })?.subject
+        guard let topic, !topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "general chat"
+        }
+        return topic
     }
 
     // MARK: - List Content
@@ -94,24 +68,42 @@ struct MessageListView: View {
                     .padding(.horizontal)
                     .id(message.id)
                 }
-                Color.clear.frame(height: 8)
-                    .id("bottom-spacer")
             }
+            .scrollTargetLayout()
+            .padding(.bottom, 8)
         }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentSize.height + geometry.contentInsets.bottom
-                - geometry.contentOffset.y - geometry.containerSize.height < 60
-        } action: { _, nearBottom in
-            isNearBottom = nearBottom
+        .scrollPosition(id: $centeredMessageID, anchor: .center)
+        .onChange(of: model.messages.map(\.id), initial: true) { oldIDs, newIDs in
+            preserveCenter(from: oldIDs, to: newIDs)
+        }
+    }
+
+    private func preserveCenter(from oldIDs: [Message.ID], to newIDs: [Message.ID]) {
+        guard let centeredMessageID else {
+            // Choose an initial position only; incoming and sent messages don't move it.
+            self.centeredMessageID = newIDs.last
+            return
+        }
+        guard !newIDs.contains(centeredMessageID) else { return }
+
+        // A refresh can remove the anchor. Prefer its closest surviving neighbor
+        // in the previous ordering rather than jumping to the newest message.
+        let survivingIDs = Set(newIDs)
+        if let previousIndex = oldIDs.firstIndex(of: centeredMessageID),
+           let neighbor = oldIDs.enumerated()
+            .filter({ survivingIDs.contains($0.element) })
+            .min(by: { abs($0.offset - previousIndex) < abs($1.offset - previousIndex) }) {
+            self.centeredMessageID = neighbor.element
+        } else {
+            self.centeredMessageID = newIDs.first
         }
     }
 
     private func sendMessage(_ text: String, topic: String) {
         Task {
             try? await model.client.send(channel: model.channel.name,
-                                         topic: model.topic ?? topic,
+                                         topic: topic,
                                          content: text)
-            scrollToBottomToken = UUID()
         }
     }
 }
