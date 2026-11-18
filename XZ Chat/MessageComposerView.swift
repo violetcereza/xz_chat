@@ -1,11 +1,19 @@
 import SwiftUI
 
 struct MessageComposerView: View {
-    @Binding var draft: String
-    @Binding var newTopic: String
-    @FocusState.Binding var isComposing: Bool
+    @State private var draft = ""
+    @State private var newTopic = ""
+    @FocusState private var isComposing: Bool
     let showsTopicField: Bool
-    let onSend: () -> Void
+    struct Actions {
+        let isComposing: () -> Bool
+        let setComposing: (Bool) -> Void
+        let appendNewline: () -> Void
+        let submit: () -> Void
+    }
+
+    let onActionsChange: (Actions?) -> Void
+    let onSend: (_ text: String, _ topic: String) -> Void
 
     var body: some View {
         VStack(spacing: 8) {
@@ -33,20 +41,6 @@ struct MessageComposerView: View {
                         .textFieldStyle(.plain)
                         .padding(.vertical, 10)
                         .focused($isComposing)
-                        .onKeyPress(.return, phases: .down) { press in
-                            if press.modifiers.contains(.shift) {
-                                // Consume Return so the field doesn't submit and lose focus.
-                                draft.append("\n")
-                                isComposing = true
-                                return .handled
-                            }
-                            sendIfAllowed()
-                            return .handled
-                        }
-                        .onKeyPress(.escape) {
-                            isComposing = false
-                            return .handled
-                        }
                     Spacer(minLength: 8)
                     Button(action: { /* voice memo action */ }) {
                         Image(systemName: "waveform")
@@ -73,6 +67,16 @@ struct MessageComposerView: View {
             }
         }
         .padding(.top, 8)
+        .animation(.snappy, value: isComposing)
+        .onAppear {
+            onActionsChange(Actions(
+                isComposing: { isComposing },
+                setComposing: { isComposing = $0 },
+                appendNewline: { draft.append("\n") },
+                submit: sendIfAllowed
+            ))
+        }
+        .onDisappear { onActionsChange(nil) }
     }
 
     private var canSend: Bool {
@@ -81,7 +85,10 @@ struct MessageComposerView: View {
 
     private func sendIfAllowed() {
         guard canSend else { return }
-        onSend()
+        let text = draft
+        draft = ""
+        isComposing = false
+        onSend(text, newTopic)
     }
 
     private var liquidGlassOverlay: some View {
