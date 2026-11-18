@@ -39,7 +39,7 @@ struct MessageComposerView: View {
             .glassEffect(composerGlass.interactive(), in: RoundedRectangle(cornerRadius: 22))
 
             if canSend {
-                Button(action: send) {
+                Button { send() } label: {
                     Image(systemName: "arrow.up")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.white)
@@ -78,41 +78,11 @@ struct MessageComposerView: View {
     }
 
     private var topicBanner: some View {
-        Button {
+        ComposerTopicBanner(topic: topic) {
             pinTopic()
             isEditingTopic = true
             isMessageFocused = false
-        } label: {
-            HStack(spacing: 8) {
-                Text(topic)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "pencil")
-                    .font(.body)
-            }
-//            .foregroundStyle(.primary)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(.white.opacity(1), in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.gray.opacity(0.5), .gray.opacity(0.2)],
-                            startPoint: .center,
-                            endPoint: .trailing
-                        ),
-                        lineWidth: 1
-                    )
-            }
-            .padding(.horizontal, 6)
-            .padding(.top, 6)
-//            .padding(.bottom, 2)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Edit topic: \(topic)")
     }
 
     private var messageField: some View {
@@ -167,48 +137,6 @@ struct MessageComposerView: View {
         draft = ""
         draftTopic = nil
         if isMessageFocused { pinTopic() }
-    }
-}
-
-private struct ComposerTopicEditor: View {
-    @State private var editedTopic: String
-    @FocusState private var isFocused: Bool
-    @Environment(\.dismiss) private var dismiss
-
-    let onSave: (String) -> Void
-
-    init(topic: String, onSave: @escaping (String) -> Void) {
-        _editedTopic = State(initialValue: topic)
-        self.onSave = onSave
-    }
-
-    var body: some View {
-        NavigationStack {
-            TextField("general chat", text: $editedTopic)
-                .textFieldStyle(.roundedBorder)
-                .focused($isFocused)
-                .submitLabel(.done)
-                .onSubmit(save)
-                .accessibilityLabel("Topic")
-                .padding()
-                .frame(maxHeight: .infinity, alignment: .top)
-                .navigationTitle("Topic")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done", action: save)
-                    }
-                }
-        }
-        .onAppear { isFocused = true }
-    }
-
-    private func save() {
-        onSave(editedTopic)
-        dismiss()
     }
 }
 

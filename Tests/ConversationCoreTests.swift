@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+@testable import ConversationCore
+
+private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: String = "hello") -> Message {
+    Message(id: id, sender_full_name: "Sender", sender_id: sender, content: text,
+            timestamp: id, subject: topic, avatar_url: nil)
+}
+
+@Test func summariesCombineTopicsAndPreserveBoundaries() {
+    let messages = [message(1), message(2, topic: "b"), message(3, topic: "c"),
+                    message(4, topic: "b", sender: 2), message(5)]
+    let rows = timelineRows(messages: messages, topic: "a")
+    #expect(rows.count == 3)
+    #expect(rows[1].summarizedMessages.map(\.id) == [2, 3, 4])
+    #expect(rows[1].topics == ["b", "c"])
+    #expect(rows[1].participants.map(\.sender_id) == [1, 2])
+    #expect(timelineRows(messages: messages, topic: nil).allSatisfy { !$0.isSummary })
+    #expect(timelineRows(messages: [], topic: "a").isEmpty)
+}
+
+@Test func reconciliationRetainsIdentityAndRefreshesContent() {
+    var records = TimelineRecords()
+    records.merge(.init(messages: [message(2), message(1)], topic: nil))
+    records.merge(.init(messages: [message(2, text: "edited"), message(3)], topic: "a"))
+    #expect(records.records.map(\.id) == [.message(1), .message(2), .message(3)])
+    #expect(records.records[0].isActive == false)
+    #expect(records.records[1].message.content == "edited")
+    #expect(records.presentations(topic: nil)[.message(1)] == nil)
+}
+
+@Test func joiningAndNavigationAnchors() {
+    var records = TimelineRecords()
+    records.merge(.init(messages: [message(1), message(2), message(3, topic: "b"),
+                                   message(4), message(5, topic: "c")], topic: nil))
+    let feed = records.presentations(topic: nil)
+    #expect(feed[.message(1)]?.joinsNext == true)
+    #expect(feed[.message(2)]?.joinsPrevious == true)
+    #expect(feed[.message(2)]?.joinsNext == false)
+    #expect(feed[.message(3)]?.header == "b")
+    #expect(feed[.message(3)]?.navigationAnchorID == .message(3))
+    let topic = records.presentations(topic: "a")
+    #expect(topic[.message(3)]?.navigationAnchorID == .message(4))
+    #expect(topic[.message(5)]?.navigationAnchorID == .message(4))
+    #expect(topic[.message(4)]?.joinsPrevious == false)
+}
+
+@Test func layoutAndCompensationPreserveAnchor() {
+    var records = TimelineRecords()
+    records.merge(.init(messages: [message(1), message(2, topic: "b"), message(3)], topic: nil))
+    var sizes: [TimelineID: TimelineNaturalSize] = [:]
+    for id in 1...3 {
+        sizes[.message(id)] = .init(height: 100, bubbleMidY: 50, bubbleHeight: 80)
+        sizes[.summary(id)] = .init(height: 40)
+    }
+    let feed = TimelineLayout.make(records: records.records, presentations: records.presentations(topic: nil), sizes: sizes, width: 320)
+    let topic = TimelineLayout.make(records: records.records, presentations: records.presentations(topic: "a"), sizes: sizes, width: 320)
+    #expect(feed.height == 308)
+    #expect(topic.height == 248)
+    #expect(topic.bubbles[.message(2)] == nil)
+    let change = TimelineLayoutChange(previous: feed, next: topic, anchor: .message(3), initial: false)
+    #expect(change.anchorDisplacement == 60)
+    var scroll = ConversationScrollState()
+    scroll.viewport.contentOffset = 80
+    scroll.viewport.insets.top = 20
+    let oldFrame = feed.bubbles[.message(3)]!
+    let newFrame = topic.bubbles[.message(3)]!
+    let before = scroll.screenY(oldFrame)
+    scroll.timelineOrigin += change.anchorDisplacement
+    #expect(scroll.screenY(newFrame) == before)
+    scroll.settlement = .init(offset: 0, origin: 0, screenOrigin: -20, preservesPosition: true)
+    let settled = scroll.screenY(newFrame)
+    scroll.viewport.contentOffset = 30
+    #expect(scroll.screenY(newFrame) == settled)
+    #expect(TimelineLayoutChange(previous: feed, next: topic, anchor: .message(99), initial: false).anchorDisplacement == 0)
+}

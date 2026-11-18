@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import SwiftUI
 
 extension Channel {
     static let samples: [Channel] = MockData.channels
@@ -34,23 +33,4 @@ extension ZulipClient {
         apiKey: "preview",
         useMock: true
     )
-}
-
-struct ConversationPreview: PreviewProvider {
-    static var previews: some View {
-        Group {
-            conversation(topic: "general chat")
-                .previewDisplayName("Topic view")
-            conversation(topic: nil)
-                .previewDisplayName("Channel feed")
-        }
-    }
-
-    private static func conversation(topic: String?) -> some View {
-        NavigationStack {
-            ConversationView(model: MessageListModel(
-                client: .preview, channel: Channel.samples[0],
-                topic: topic, messages: Message.samples))
-        }
-    }
 }

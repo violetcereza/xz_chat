@@ -1,0 +1,51 @@
+import SwiftUI
+
+struct TopicActivitySummaryView: View {
+    let row: TimelineRow
+    let baseURL: URL
+    let onOpenFeed: () -> Void
+    @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 10.5
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            Button(action: onOpenFeed) {
+                HStack(spacing: 8.4) {
+                    count
+                    HStack(spacing: 5.6) {
+                        ForEach(row.topics, id: \.self) { topic in
+                            TopicPill(text: topic)
+                        }
+                    }
+                    participants
+
+                }
+                .padding(.horizontal, 16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the channel feed")
+        }
+        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var participants: some View {
+        HStack(spacing: -7) {
+            ForEach(Array(row.participants.prefix(4)), id: \.sender_id) { message in
+                MessageAvatarView(message: message, baseURL: baseURL)
+                    .scaleEffect(0.7)
+                    .frame(width: 22.4, height: 22.4)
+                    .saturation(0)
+                    .brightness(0.1) // this should be reversed for dark mode
+                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.4))
+            }
+        }
+    }
+
+    private var count: some View {
+        Text(row.summarizedMessages.count == 1 ? "1 message" : "\(row.summarizedMessages.count) messages")
+            .font(.system(size: textSize))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+    }
+}

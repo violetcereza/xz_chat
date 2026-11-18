@@ -18,6 +18,12 @@
       "children": [
         { "path": "<PRODUCTS>/XZ Chat.app", "id": "CF664F0C30ACCBF7003DE7CD", "type": "wrapper.application", "index": false },
       ],
+    }, {
+      "kind": "group",
+      "path": "Documentation",
+      "children": [
+        { "path": "CodeQualityAudit.md" },
+      ],
     },
   ],
   "targets": [

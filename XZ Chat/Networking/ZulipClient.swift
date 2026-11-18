@@ -1,34 +1,4 @@
-//
-//  ZulipClient.swift
-//  XZ Chat
-//
-//  Models and a thin REST client for the Zulip API.
-//
-
 import Foundation
-
-struct Channel: Decodable, Identifiable, Hashable {
-    let stream_id: Int
-    let name: String
-    let color: String?
-    var id: Int { stream_id }
-}
-
-struct Topic: Decodable, Identifiable, Hashable {
-    let name: String
-    let max_id: Int
-    var id: String { name }
-}
-
-struct Message: Decodable, Identifiable, Equatable {
-    let id: Int
-    let sender_full_name: String
-    let sender_id: Int
-    let content: String
-    let timestamp: Int
-    let subject: String?   // topic name
-    let avatar_url: String?
-}
 
 final class ZulipClient {
     let baseURL: URL
