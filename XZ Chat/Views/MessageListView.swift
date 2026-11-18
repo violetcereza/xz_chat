@@ -38,25 +38,43 @@ struct MessageListView: View {
     // MARK: - List Content
 
     private func listContent(maxBubbleWidth: CGFloat) -> some View {
-        ScrollView {
+        let rows = model.timelineRows
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 // One stable child per message, even when a topic header is present.
-                ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, message in
-                    let previous = index > 0 ? model.messages[index - 1] : nil
-                    let next = index + 1 < model.messages.count ? model.messages[index + 1] : nil
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    let message = row.message
+                    let previous = index > 0 && !rows[index - 1].isSummary ? rows[index - 1].message : nil
+                    let next = index + 1 < rows.count && !rows[index + 1].isSummary ? rows[index + 1].message : nil
                     let joinsPrevious = previous?.sender_id == message.sender_id
                         && previous?.subject == message.subject
                     let joinsNext = next?.sender_id == message.sender_id
                         && next?.subject == message.subject
                     VStack(alignment: .leading, spacing: 0) {
+                        if row.isSummary {
+                            TopicActivitySummaryView(
+                                row: row, client: model.client, channel: model.channel
+                            )
+                            .padding(.vertical, 20)
+                        } else {
                         if model.topic == nil,
                            previous == nil || previous?.subject != message.subject,
                            let topic = message.subject, !topic.isEmpty {
-                            Text(topic)
-                                .font(.footnote.bold())
-                                .textCase(.lowercase)
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 8)
+                            NavigationLink {
+                                MessageListView(model: .init(
+                                    client: model.client,
+                                    channel: model.channel,
+                                    topic: topic
+                                ))
+                            } label: {
+                                Text(topic)
+                                    .font(.footnote.bold())
+                                    .textCase(.lowercase)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.top, 8)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens this topic")
                         }
                         let isOutgoing = message.sender_id == currentUserID
                         HStack(alignment: .bottom, spacing: 8) {
@@ -74,10 +92,11 @@ struct MessageListView: View {
                             )
                             if !isOutgoing { Spacer(minLength: 0) }
                         }
-                        .padding(.top, joinsPrevious ? 2 : 12)
+                        .padding(.top, index > 0 && rows[index - 1].isSummary ? 0 : (joinsPrevious ? 2 : 12))
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
+                    .padding(.horizontal, row.isSummary ? 0 : 16)
                     .id(message.id)
                 }
             }
@@ -85,7 +104,7 @@ struct MessageListView: View {
             .padding(.bottom, 8)
         }
         .scrollPosition(id: $centeredMessageID, anchor: .center)
-        .onChange(of: model.messages.map(\.id), initial: true) { oldIDs, newIDs in
+        .onChange(of: rows.map(\.id), initial: true) { oldIDs, newIDs in
             preserveCenter(from: oldIDs, to: newIDs)
         }
     }
@@ -93,7 +112,7 @@ struct MessageListView: View {
     private func preserveCenter(from oldIDs: [Message.ID], to newIDs: [Message.ID]) {
         guard let centeredMessageID else {
             // Choose an initial position only; incoming and sent messages don't move it.
-            self.centeredMessageID = newIDs.last
+            self.centeredMessageID = model.timelineRows.last(where: { !$0.isSummary })?.id ?? newIDs.last
             return
         }
         guard !newIDs.contains(centeredMessageID) else { return }
@@ -120,6 +139,67 @@ struct MessageListView: View {
     }
 }
 
+
+private struct TopicActivitySummaryView: View {
+    let row: MessageListModel.TimelineRow
+    let client: ZulipClient
+    let channel: Channel
+    @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 10.5
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            NavigationLink {
+                MessageListView(model: .init(
+                    client: client, channel: channel, topic: nil
+                ))
+            } label: {
+                HStack(spacing: 8.4) {
+                    participants
+                    count
+                    topicPills
+                }
+                .padding(.horizontal, 16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the channel feed")
+        }
+        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var participants: some View {
+        HStack(spacing: -7) {
+            ForEach(Array(row.participants.prefix(4)), id: \.sender_id) { message in
+                MessageAvatarView(message: message, baseURL: client.baseURL)
+                    .scaleEffect(0.7)
+                    .frame(width: 22.4, height: 22.4)
+                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.4))
+            }
+        }
+    }
+
+    private var count: some View {
+        Text(row.summarizedMessages.count == 1 ? "1 message" : "\(row.summarizedMessages.count) messages")
+            .font(.system(size: textSize))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+    }
+
+    private var topicPills: some View {
+        HStack(spacing: 5.6) {
+            ForEach(row.topics, id: \.self) { topic in
+                Text(topic.isEmpty ? "general chat" : topic)
+                    .font(.system(size: textSize))
+                    .foregroundStyle(.white)
+                    .fixedSize()
+                    .padding(.horizontal, 9.8)
+                    .padding(.vertical, 4.2)
+                    .background(Color(.lightGray), in: Capsule())
+            }
+        }
+    }
+}
 
 private struct MessageBubbleView: View {
     let message: Message

@@ -110,6 +110,40 @@ final class ZulipClient {
         return try JSONDecoder().decode(R.self, from: d).messages
     }
 
+    /// Load a complete channel interval so collapsed counts don't omit messages
+    /// between the selected topic's messages.
+    func channelContext(channel: String, startingAt firstID: Int) async throws -> [Message] {
+        if useMock {
+            return MockStore.shared.messages(channel: channel, topic: nil, count: Int.max)
+                .filter { $0.id >= firstID }
+        }
+        struct Page: Decodable {
+            let messages: [Message]
+            let found_newest: Bool
+        }
+        let narrow = String(decoding: try JSONSerialization.data(withJSONObject: [
+            ["operator": "stream", "operand": channel]
+        ]), as: UTF8.self)
+        var result: [Message] = []
+        var anchor = firstID
+        var includeAnchor = true
+        while true {
+            try Task.checkCancellation()
+            let data = try await request("GET", "messages", params: [
+                "anchor": String(anchor), "include_anchor": String(includeAnchor),
+                "num_before": "0", "num_after": "1000",
+                "narrow": narrow, "apply_markdown": "false"
+            ])
+            let page = try JSONDecoder().decode(Page.self, from: data)
+            result.append(contentsOf: page.messages)
+            guard !page.found_newest, let last = page.messages.last,
+                  last.id > anchor else { break }
+            anchor = last.id
+            includeAnchor = false
+        }
+        return result
+    }
+
     func send(channel: String, topic: String, content: String) async throws {
         if useMock {
             await mockDelay()
