@@ -247,9 +247,14 @@ struct TopicActivitySummaryView: View {
         ScrollView(.horizontal) {
             Button(action: onOpenFeed) {
                 HStack(spacing: 8.4) {
-                    participants
                     count
-                    topicPills
+                    HStack(spacing: 5.6) {
+                        ForEach(row.topics, id: \.self) { topic in
+                            TopicPill(text: topic)
+                        }
+                    }
+                    participants
+
                 }
                 .padding(.horizontal, 16)
                 .contentShape(Rectangle())
@@ -267,6 +272,8 @@ struct TopicActivitySummaryView: View {
                 MessageAvatarView(message: message, baseURL: baseURL)
                     .scaleEffect(0.7)
                     .frame(width: 22.4, height: 22.4)
+                    .saturation(0)
+                    .brightness(0.1) // this should be reversed for dark mode
                     .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.4))
             }
         }
@@ -277,15 +284,6 @@ struct TopicActivitySummaryView: View {
             .font(.system(size: textSize))
             .foregroundStyle(.secondary)
             .fixedSize()
-    }
-
-    // Replaced with TopicPill
-    private var topicPills: some View {
-        HStack(spacing: 5.6) {
-            ForEach(row.topics, id: \.self) { topic in
-                TopicPill(text: topic)
-            }
-        }
     }
 }
 
@@ -399,3 +397,4 @@ struct ConversationView_Previews: PreviewProvider {
         }
     }
 }
+

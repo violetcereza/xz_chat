@@ -348,7 +348,7 @@ private struct TimelinePersistentRow: View {
                 baseURL: baseURL,
                 onOpenFeed: { onNavigate(nil, presentation?.navigationAnchorID) }
             )
-            .padding(.vertical, 20)
+            .padding(.vertical, 15)
             .fixedSize(horizontal: false, vertical: true)
             .background {
                 GeometryReader { proxy in
@@ -363,7 +363,7 @@ private struct TimelinePersistentRow: View {
             .accessibilityHidden(!placement.summary)
         }
         .frame(width: width, height: placement.height, alignment: .topLeading)
-        .clipped()
+//        .clipped()
     }
 
     private var expandedContent: some View {
@@ -371,11 +371,9 @@ private struct TimelinePersistentRow: View {
         return VStack(alignment: .leading, spacing: 0) {
             if let header = item.header, !header.isEmpty {
                 Button { onNavigate(header, record.id) } label: {
-                    HStack {
-                        TopicPill(text: header.lowercased())
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.top, 8)
+                    TopicPill(text: header.lowercased())
+                    .padding(.top, 12)
+                    .padding(.leading, 32+12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Focuses this topic")
@@ -430,3 +428,24 @@ private struct TimelineRowPosition: AnimatableModifier {
         content.offset(y: y + bubbleMidY - naturalBubbleMidY)
     }
 }
+
+struct TimelineViewPreview: PreviewProvider {
+    static var previews: some View {
+        Group {
+            NavigationStack {
+                ConversationView(model: MessageListModel(
+                    client: .preview, channel: Channel.samples[0],
+                    topic: "general chat", messages: Message.samples))
+            }
+            .previewDisplayName("Topic view")
+
+            NavigationStack {
+                ConversationView(model: MessageListModel(
+                    client: .preview, channel: Channel.samples[0],
+                    topic: nil, messages: Message.samples))
+            }
+            .previewDisplayName("Channel feed")
+        }
+    }
+}
+
