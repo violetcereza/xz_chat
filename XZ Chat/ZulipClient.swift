@@ -68,7 +68,7 @@ final class ZulipClient {
     }
 
     func channels() async throws -> [Channel] {
-        if useMock { await mockDelay(); return await MockStore.shared.channels() }
+        if useMock { await mockDelay(); return MockStore.shared.channels() }
         struct R: Decodable { let subscriptions: [Channel] }
         let d = try await request("GET", "users/me/subscriptions")
         return try JSONDecoder().decode(R.self, from: d).subscriptions
@@ -76,7 +76,7 @@ final class ZulipClient {
     }
 
     func topics(in channelID: Int) async throws -> [Topic] {
-        if useMock { await mockDelay(); return await MockStore.shared.topics(in: channelID) }
+        if useMock { await mockDelay(); return MockStore.shared.topics(in: channelID) }
         struct R: Decodable { let topics: [Topic] }
         let d = try await request("GET", "users/me/\(channelID)/topics")
         return try JSONDecoder().decode(R.self, from: d).topics
@@ -86,7 +86,7 @@ final class ZulipClient {
     func messages(channel: String, topic: String?, count: Int = 50) async throws -> [Message] {
         if useMock {
             await mockDelay()
-            return await MockStore.shared.messages(channel: channel, topic: topic, count: count)
+            return MockStore.shared.messages(channel: channel, topic: topic, count: count)
         }
         struct R: Decodable { let messages: [Message] }
         var narrow: [[String: String]] = [["operator": "stream", "operand": channel]]
@@ -106,7 +106,7 @@ final class ZulipClient {
     func send(channel: String, topic: String, content: String) async throws {
         if useMock {
             await mockDelay()
-            await MockStore.shared.send(channel: channel, topic: topic, content: content)
+            MockStore.shared.send(channel: channel, topic: topic, content: content)
             return
         }
         _ = try await request("POST", "messages", params: [
