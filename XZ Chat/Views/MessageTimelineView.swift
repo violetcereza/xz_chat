@@ -371,11 +371,11 @@ private struct TimelinePersistentRow: View {
         return VStack(alignment: .leading, spacing: 0) {
             if let header = item.header, !header.isEmpty {
                 Button { onNavigate(header, record.id) } label: {
-                    Text(header)
-                        .font(.footnote.bold())
-                        .textCase(.lowercase)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 8)
+                    HStack {
+                        TopicPill(text: header.lowercased())
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.top, 8)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Focuses this topic")

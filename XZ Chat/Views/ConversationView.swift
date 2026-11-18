@@ -1,5 +1,22 @@
 import SwiftUI
 
+// Reusable topic pill with no background, gray stroke, and gray text.
+struct TopicPill: View {
+    let text: String
+    var body: some View {
+        Text(text.isEmpty ? "general chat" : text)
+            .font(.system(size: 11)) // similar to footnote/caption scale used elsewhere
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .overlay(
+                Capsule()
+                    .stroke(Color.secondary.opacity(0.4), lineWidth: 1)
+            )
+    }
+}
+
 struct ConversationView: View {
     @State var model: MessageListModel
     @State private var selectedTopic: String?
@@ -262,16 +279,11 @@ struct TopicActivitySummaryView: View {
             .fixedSize()
     }
 
+    // Replaced with TopicPill
     private var topicPills: some View {
         HStack(spacing: 5.6) {
             ForEach(row.topics, id: \.self) { topic in
-                Text(topic.isEmpty ? "general chat" : topic)
-                    .font(.system(size: textSize))
-                    .foregroundStyle(.white)
-                    .fixedSize()
-                    .padding(.horizontal, 9.8)
-                    .padding(.vertical, 4.2)
-                    .background(Color(.lightGray), in: Capsule())
+                TopicPill(text: topic)
             }
         }
     }
@@ -365,10 +377,12 @@ struct MessageAvatarView: View {
     }
 }
 
+// TimelineID and timeline machinery are assumed to be in MessageTimelineView.swift
+// Below is only the preview for ConversationView.
+
 struct ConversationView_Previews: PreviewProvider {
     static var previews: some View {
         Group {
-            // Topic view
             NavigationStack {
                 ConversationView(model: MessageListModel(
                     client: .preview, channel: Channel.samples[0],
@@ -376,7 +390,6 @@ struct ConversationView_Previews: PreviewProvider {
             }
             .previewDisplayName("Topic view")
 
-            // Channel feed (shows topic field and topic headers)
             NavigationStack {
                 ConversationView(model: MessageListModel(
                     client: .preview, channel: Channel.samples[0],
