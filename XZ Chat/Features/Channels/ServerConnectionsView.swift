@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ServerConnectionsView: View {
+    let channelList: ChannelListView
     @Environment(\.dismiss) private var dismiss
     @Bindable var connection: ConnectionStore
     @State private var selection: ConnectionMode
@@ -8,11 +9,12 @@ struct ServerConnectionsView: View {
     @State private var username: String
     @State private var password = ""
 
-    init(connection: ConnectionStore) {
-        self.connection = connection
-        _selection = State(initialValue: connection.mode)
-        _server = State(initialValue: connection.account?.serverURL.absoluteString ?? ZulipConfig.serverURL.absoluteString)
-        _username = State(initialValue: connection.account?.email ?? "")
+    init(channelList: ChannelListView) {
+        self.channelList = channelList
+        self.connection = channelList.connection
+        _selection = State(initialValue: channelList.connection.mode)
+        _server = State(initialValue: channelList.connection.account?.serverURL.absoluteString ?? ZulipConfig.serverURL.absoluteString)
+        _username = State(initialValue: channelList.connection.account?.email ?? "")
     }
 
     var body: some View {
@@ -75,8 +77,8 @@ struct ServerConnectionsView: View {
                         } else {
                             dismiss()
                         }
+                        Task{ await channelList.loadChannels() }
                     }
-                    .disabled(connection.isSigningIn)
                 }
             }
             .onChange(of: connection.isSigningIn) { _, signingIn in

@@ -45,7 +45,7 @@ struct ChannelListView: View {
                 }
             }
             .sheet(isPresented: $showsConnections) {
-                ServerConnectionsView(connection: connection)
+                ServerConnectionsView(channelList: self)
             }
             .navigationDestination(for: Channel.self) { channel in
                 if let client = connection.client {
@@ -56,14 +56,13 @@ struct ChannelListView: View {
                 }
             }
             .task(id: connection.identity) {
-                navigationPath.removeAll()
-                channels = []
-                await loadChannels()
+                // TODO: drag down to refresh?
+                if channels == [] {await loadChannels()}
             }
         }
     }
 
-    private func loadChannels() async {
+    func loadChannels() async {
         let request = UUID()
         requestID = request
         let identity = connection.identity

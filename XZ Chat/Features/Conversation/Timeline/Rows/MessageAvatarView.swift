@@ -30,6 +30,7 @@ struct MessageAvatarView: View {
             }
         }
         .frame(width: 32, height: 32)
+        .background(Color(.systemBackground))
         .clipShape(Circle())
         .accessibilityHidden(true)
     }

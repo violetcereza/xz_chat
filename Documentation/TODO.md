@@ -1,19 +1,20 @@
-- Unread status tracker
-- Animation for sticky topic capsule in feed 
-- large emoji
-- custom emoji
-- media
-- emoji reacts + msg interactions
-- server connections
-- channel list
-- topic selector for compose
-- channels should open into feed view
-- compose topic should be last message topic on feed bottom
-- scroll to bottom button
-- when timeline is too short, anchor on bottom edge of screen
-- author id takes a second to load and animates
-- timeline reordering algorithm!!
-- overall timeline caching and rendering toolkit for perforance
-  - A ScrollView with a LazyVStack would let SwiftUI own content sizing and keyboard adjustment, replacing much of our custom timeline offsets and settlement logic.
-  - The main tradeoff is animation: a lazy stack can animate visible rows expanding and collapsing, but the existing animation that moves individual messages together across topic/feed layouts would need to be redesigned. I recommend this approach for more reliable scrolling.
-- .colorInvert() avatar
+- New features
+	- Unread status tracker
+	- Emoji
+		- emoji reacts + msg interactions
+		- large emoji
+		- custom emoji
+	- media
+	- timeline reordering algorithm!!
+	- View user profile
+- UI improvements
+	- overall timeline caching and rendering toolkit for performance
+	  - A ScrollView with a LazyVStack would let SwiftUI own content sizing and keyboard adjustment, replacing much of our custom timeline offsets and settlement logic.
+	  - The main tradeoff is animation: a lazy stack can animate visible rows expanding and collapsing, but the existing animation that moves individual messages together across topic/feed layouts would need to be redesigned. I recommend this approach for more reliable scrolling.
+	- Animation for sticky topic capsule in feed 
+	- channel list
+	- topic selector for compose
+	- compose topic should be last message topic on feed bottom
+	- scroll to bottom button
+	- drag down to refresh / polling?
+- Fixes

@@ -37,8 +37,8 @@ struct TopicActivitySummaryView: View {
                     .scaleEffect(0.7)
                     .frame(width: 22.4, height: 22.4)
                     .saturation(0)
-                    .brightness(colorScheme == .dark ? 0 : 0.1)
-                    .colorInvert()
+//                    .brightness(colorScheme == .dark ? 0 : 0.1)
+                    .modifier(ConditionalInvert(isDark: colorScheme == .dark))
                     .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.4))
             }
         }
@@ -49,5 +49,16 @@ struct TopicActivitySummaryView: View {
             .font(.system(size: textSize))
             .foregroundStyle(.secondary)
             .fixedSize()
+    }
+}
+
+private struct ConditionalInvert: ViewModifier {
+    let isDark: Bool
+    func body(content: Content) -> some View {
+        if isDark {
+            content.colorInvert()
+        } else {
+            content
+        }
     }
 }
