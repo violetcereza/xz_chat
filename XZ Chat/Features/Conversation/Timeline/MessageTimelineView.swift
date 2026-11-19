@@ -57,7 +57,8 @@ struct MessageTimelineView: View {
         .task(id: state.pendingSizes) { commitMeasuredLayout(state.pendingSizes) }
         .onAppear { receive(force: true) }
         .onChange(of: snapshot, initial: true) { _, _ in receive() }
-        .onChange(of: geometry.size) { _, _ in receive(force: true) }
+        // Height-only changes (keyboard/composer) do not change row measurements.
+        .onChange(of: geometry.size.width) { _, _ in receive(force: true) }
         .onChange(of: currentUserID) { _, _ in receive(force: true) }
         .onChange(of: dynamicTypeSize) { _, _ in receive(force: true) }
         .onChange(of: geometry.isSettling) { _, settling in
@@ -106,13 +107,18 @@ struct MessageTimelineView: View {
         let token = state.revision
         state.measuring = false
         state.animating = true
-        onPrepare(change)
+        // Timeline placement owns these bounds changes; keyboard resizing remains native.
+        withTransaction(\.scrollContentOffsetAdjustmentBehavior, .disabled) {
+            onPrepare(change)
+        }
         let animation: Animation? = change.initial || reduceMotion ? nil : .easeInOut(duration: 0.35)
         withAnimation(animation, completionCriteria: .removed) {
-            state.displayedCurrentUserID = currentUserID
-            state.displayedPresentations = state.pendingPresentations
-            state.layout = next
-            onApply(change)
+            withTransaction(\.scrollContentOffsetAdjustmentBehavior, .disabled) {
+                state.displayedCurrentUserID = currentUserID
+                state.displayedPresentations = state.pendingPresentations
+                state.layout = next
+                onApply(change)
+            }
         } completion: {
             guard state.revision == token else { return }
             state.animating = false

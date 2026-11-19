@@ -16,7 +16,7 @@ enum ZulipConfig {
 
     // Real server credentials (used only when useMockData == false).
     // Get your API key in Zulip web: Settings → Account & privacy → Manage your API key.
-    static let serverURL = URL(string: "https://yourorg.zulipchat.com")!
-    static let email = "you@example.com"
-    static let apiKey = "YOUR_API_KEY"
+    static let serverURL = URL(string: "https://everdark.zulipchat.com")!
+    static let email = "violet@clarkberg.org"
+    static let apiKey = "pzxOX6XbyFHnsIea1WU7uRDntUw0NtRx"
 }

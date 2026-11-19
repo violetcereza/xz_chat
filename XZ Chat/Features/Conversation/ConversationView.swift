@@ -1,14 +1,17 @@
 import SwiftUI
 
 struct ConversationView: View {
-    @Environment(\.dismiss) private var dismiss
+    private let onBack: () -> Void
     @State private var model: ConversationModel
     @State private var selectedTopic: String?
     @State private var currentUserID: Int?
+    @State private var viewportTop: CGFloat = 0
+    @State private var stickyTopicTop: CGFloat = 0
     @State private var position = ScrollPosition()
     @State private var scroll = ConversationScrollState()
 
-    init(model: ConversationModel) {
+    init(model: ConversationModel, onBack: @escaping () -> Void = {}) {
+        self.onBack = onBack
         _model = State(initialValue: model)
         _selectedTopic = State(initialValue: model.initialTopic)
     }
@@ -27,10 +30,11 @@ struct ConversationView: View {
                 .offset(y: displayedOrigin)
                 .frame(height: max(geometry.size.height, scroll.contentExtent), alignment: .top)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { viewportTop = $0 }
             .scrollPosition($position)
             .scrollDisabled(scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil)
             .scrollDismissesKeyboard(.immediately)
-            .transaction { $0.scrollContentOffsetAdjustmentBehavior = .disabled }
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .onScrollGeometryChange(for: TimelineScrollGeometry.self) { value in
                 TimelineScrollGeometry(
                     offset: value.contentOffset.y, size: value.containerSize,
@@ -55,16 +59,20 @@ struct ConversationView: View {
             ConversationNavigationBar(
                 channel: model.channel.name,
                 selectedTopic: selectedTopic,
-                feedTopic: scroll.topicAtTop(messages: model.messages),
-                navigationDisabled: scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil
-            ) {
-                if selectedTopic != nil {
-                    switchMode(to: nil, fixedMessageID: firstVisibleMessageID)
-                } else {
-                    dismiss()
-                }
-            }
+                feedTopic: scroll.topicAtTop(messages: model.messages, stickyOffset: stickyOffset),
+                navigationDisabled: scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil,
+                onToggle: {
+                    let topic = selectedTopic == nil
+                        ? scroll.topicAtTop(messages: model.messages, stickyOffset: stickyOffset) ?? "general chat"
+                        : nil
+                    updateCenter()
+                    switchMode(to: topic, fixedMessageID: scroll.centerMessageID)
+                },
+                onStickyPosition: { stickyTopicTop = $0 },
+                onBack: onBack
+            )
         }
+
         .onAppear { model.startPolling() }
         .task { currentUserID = try? await model.currentUserID() }
         .onDisappear {
@@ -73,6 +81,9 @@ struct ConversationView: View {
         }
         .background(Color(.systemBackground))
     }
+
+    // Row topic labels start 12 points below the row origin.
+    private var stickyOffset: CGFloat { stickyTopicTop - viewportTop - 12 }
 
     private var displayedOrigin: CGFloat { scroll.displayedOrigin }
 
@@ -84,9 +95,7 @@ struct ConversationView: View {
     }
 
     private var composerTopic: String {
-        let message = model.messages.first { TimelineID.message($0.id) == scroll.centerMessageID }
-        let topic = selectedTopic ?? message?.subject
-        return topic?.isEmpty == false ? topic ?? "general chat" : "general chat"
+        scroll.composerTopic(messages: model.messages, selectedTopic: selectedTopic, stickyOffset: stickyOffset)
     }
 
     private func screenY(_ frame: CGRect) -> CGFloat { scroll.screenY(frame) }
@@ -125,7 +134,14 @@ struct ConversationView: View {
     }
 
     private func applyLayout(_ change: TimelineLayoutChange) {
-        scroll.timelineOrigin += change.anchorDisplacement
+        scroll.timelineOrigin = scroll.destinationOrigin(
+            for: change.next,
+            proposed: scroll.timelineOrigin + change.anchorDisplacement,
+            initial: !scroll.hasPositionedInitially
+        )
+        if !change.next.bubbles.isEmpty && scroll.viewport.size.height > 0 {
+            scroll.hasPositionedInitially = true
+        }
         scroll.layout = change.next
         if let anchor = change.anchor { scroll.centerMessageID = anchor }
     }
@@ -135,18 +151,16 @@ struct ConversationView: View {
         transaction.disablesAnimations = true
         transaction.scrollContentOffsetAdjustmentBehavior = .disabled
         withTransaction(transaction) {
-            if !scroll.hasPositionedInitially, let last = scroll.layout.bubbles.max(by: { $0.value.midY < $1.value.midY }) {
-                scroll.hasPositionedInitially = true
-                scroll.centerMessageID = last.key
-                let offset = max(-scroll.viewport.insets.top, last.value.midY - scroll.viewport.size.height / 2 - scroll.viewport.insets.top)
-                beginSettlement(offset: offset, origin: 0, preservesPosition: false)
-            } else if scroll.timelineOrigin < 0 {
-                // Move a negative timeline origin into the native scroll offset once.
-                let offset = scroll.viewport.contentOffset - scroll.timelineOrigin
-                beginSettlement(offset: offset, origin: 0, preservesPosition: true)
+            // Rebase the already-animated position into native scroll coordinates.
+            // The compensation keeps pixels stationary while SwiftUI applies the offset.
+            let origin = scroll.restingOrigin
+            let offset = max(-scroll.viewport.insets.top,
+                             scroll.viewport.contentOffset + origin - scroll.timelineOrigin)
+            if abs(origin - scroll.timelineOrigin) > 0.5 {
+                beginSettlement(offset: offset, origin: origin, preservesPosition: true)
             } else {
-                scroll.contentExtent = max(scroll.timelineOrigin + scroll.layout.height,
-                                    scroll.viewport.contentOffset + scroll.viewport.insets.top + scroll.viewport.size.height)
+                scroll.contentExtent = max(scroll.viewport.size.height - scroll.viewport.insets.top - scroll.viewport.insets.bottom,
+                                           origin + scroll.layout.height)
             }
             scroll.isTransitioning = false
             scroll.navigationAnchorID = nil
@@ -183,11 +197,14 @@ struct ConversationView: View {
 
     private func finishSettlement() {
         guard let settlement = scroll.settlement else { return }
-        scroll.timelineOrigin = settlement.origin
-        scroll.settlement = nil
-        position.isPositionedByUser = true
-        scroll.contentExtent = max(scroll.timelineOrigin + scroll.layout.height,
-                            scroll.viewport.contentOffset + scroll.viewport.insets.top + scroll.viewport.size.height)
+        // Releasing temporary bounds must not trigger a second native scroll adjustment.
+        withTransaction(\.scrollContentOffsetAdjustmentBehavior, .disabled) {
+            scroll.timelineOrigin = settlement.origin
+            scroll.settlement = nil
+            position.isPositionedByUser = true
+            scroll.contentExtent = max(scroll.viewport.size.height - scroll.viewport.insets.top - scroll.viewport.insets.bottom,
+                                       scroll.timelineOrigin + scroll.layout.height)
+        }
     }
 
     private func sendMessage(_ text: String, topic: String) {

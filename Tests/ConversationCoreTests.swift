@@ -2,6 +2,48 @@ import Foundation
 import Testing
 @testable import ConversationCore
 
+@Test func timelineDestinationsPreventGapsBeforeAnimation() {
+    var scroll = ConversationScrollState()
+    scroll.viewport.size = CGSize(width: 320, height: 600)
+    scroll.viewport.insets.top = 50
+    scroll.viewport.insets.bottom = 100
+    scroll.viewport.contentOffset = 200
+    var layout = TimelineLayout()
+    layout.bubbles[.message(1)] = CGRect(x: 0, y: 0, width: 300, height: 1000)
+    #expect(scroll.destinationOrigin(for: layout, proposed: 0, initial: true) == -300)
+    #expect(scroll.destinationOrigin(for: layout, proposed: -500, initial: false) == -300)
+    #expect(scroll.destinationOrigin(for: layout, proposed: 400, initial: false) == 250)
+    #expect(scroll.destinationOrigin(for: layout, proposed: 20, initial: false) == 20)
+    layout.bubbles[.message(1)] = CGRect(x: 0, y: 0, width: 300, height: 200)
+    #expect(scroll.destinationOrigin(for: layout, proposed: 0, initial: false) == 500)
+    scroll.layout = layout
+    #expect(scroll.restingOrigin == 250)
+    let destination = scroll.destinationOrigin(for: layout, proposed: 0, initial: false)
+    let rebasedOffset = scroll.viewport.contentOffset + scroll.restingOrigin - destination
+    #expect(destination - scroll.viewport.contentOffset == scroll.restingOrigin - rebasedOffset)
+    #expect(scroll.destinationOrigin(for: TimelineLayout(), proposed: 10, initial: true) == 10)
+}
+
+@Test func composerUsesStickyTopicExceptAtTimelineBottom() {
+    let messages = [message(1), message(2, topic: "b")]
+    var scroll = ConversationScrollState()
+    scroll.viewport.size = CGSize(width: 320, height: 500)
+    scroll.viewport.insets.bottom = 100
+    scroll.layout.height = 800
+    scroll.layout.placements[.message(1)] = .init(y: 0, height: 600, expanded: true)
+    scroll.layout.placements[.message(2)] = .init(y: 600, height: 192, expanded: true)
+    scroll.layout.bubbles[.message(2)] = CGRect(x: 0, y: 600, width: 300, height: 192)
+    scroll.viewport.contentOffset = 390
+    #expect(scroll.composerTopic(messages: messages, selectedTopic: nil) == "a")
+    scroll.viewport.contentOffset = 400
+    #expect(scroll.topicAtTop(messages: messages) == "a")
+    #expect(scroll.composerTopic(messages: messages, selectedTopic: nil) == "b")
+    #expect(scroll.composerTopic(messages: messages, selectedTopic: "a") == "a")
+    scroll.viewport.contentOffset = 300
+    #expect(scroll.composerTopic(messages: messages, selectedTopic: nil) == "a")
+    #expect(ConversationScrollState().composerTopic(messages: [], selectedTopic: nil) == "general chat")
+}
+
 private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: String = "hello") -> Message {
     Message(id: id, sender_full_name: "Sender", sender_id: sender, content: text,
             timestamp: id, subject: topic, avatar_url: nil)
@@ -22,6 +64,9 @@ private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: Stri
     scroll.viewport.insets.top = 20
     scroll.viewport.contentOffset = 230
     #expect(scroll.topicAtTop(messages: messages) == "b")
+    #expect(scroll.topicAtTop(messages: messages, stickyOffset: -30) == "a")
+    scroll.viewport.contentOffset = 260
+    #expect(scroll.topicAtTop(messages: messages, stickyOffset: -30) == "b")
 }
 
 @Test func summariesCombineTopicsAndPreserveBoundaries() {

@@ -1,2 +1,9 @@
 - Unread status tracker
-- Animation for topic capsule in feed 
+- Animation for sticky topic capsule in feed 
+- large emoji
+- custom emoji
+- media
+- emoji reacts + msg interactions
+- server connections
+- channel list
+- topic selector

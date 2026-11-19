@@ -1,26 +1,24 @@
-//
-//  ContentView.swift
-//  XZ Chat
-//
-//  Created by Violet Clarkberg on 11/17/26.
-//
-
 import SwiftUI
 
 struct ContentView: View {
-    private let client = ZulipClient(
-        baseURL: ZulipConfig.serverURL,
-        email: ZulipConfig.email,
-        apiKey: ZulipConfig.apiKey
-    )
+    @AppStorage("useMockConnection") private var useMock = ZulipConfig.useMockData
+
+    private var client: ZulipClient {
+        ZulipClient(
+            baseURL: ZulipConfig.serverURL,
+            email: ZulipConfig.email,
+            apiKey: ZulipConfig.apiKey,
+            useMock: useMock
+        )
+    }
 
     var body: some View {
-        ChannelListView(client: client)
+        ChannelListView(client: client, useMock: $useMock)
     }
 }
 
 struct ContentView_Previews: PreviewProvider {
     static var previews: some View {
-        ChannelListView(client: .preview, channels: Channel.samples)
+        ChannelListView(client: .preview, useMock: .constant(true), channels: Channel.samples)
     }
 }
