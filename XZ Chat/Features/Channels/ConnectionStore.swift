@@ -25,12 +25,7 @@ final class ConnectionStore {
         if let raw = defaults.string(forKey: "connectionMode"), let saved = ConnectionMode(rawValue: raw) {
             mode = saved
         } else {
-            let mock = defaults.object(forKey: "useMockConnection") as? Bool ?? ZulipConfig.useMockData
-            if let savedAccount = try? (storage ?? AccountKeychain()).load(), savedAccount != nil {
-                mode = .password
-            } else {
-                mode = .mock
-            }
+            mode = (try? (storage ?? AccountKeychain()).load()) != nil ? .password : .mock
             defaults.set(mode.rawValue, forKey: "connectionMode")
         }
         do { account = try self.storage.load() }

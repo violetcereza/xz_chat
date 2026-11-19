@@ -11,24 +11,31 @@ struct ChannelListView: View {
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            List(channels) { channel in
-                NavigationLink(channel.name, value: channel)
-            }
-            .overlay {
+            ZStack {
+                List(channels) { channel in
+                    NavigationLink(channel.name, value: channel)
+                }
+
                 if connection.client == nil {
                     ContentUnavailableView {
                         Label("Sign in to view channels", systemImage: "person.crop.circle")
                     } actions: {
                         Button("Server Connections") { showsConnections = true }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .ignoresSafeArea(.container, edges: .vertical)
                 } else if isLoading && channels.isEmpty {
                     ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        .ignoresSafeArea(.container, edges: .vertical)
                 } else if loadFailed {
                     ContentUnavailableView {
                         Label("Unable to load channels", systemImage: "wifi.exclamationmark")
                     } actions: {
                         Button("Retry") { Task { await loadChannels() } }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .ignoresSafeArea(.container, edges: .vertical)
                 }
             }
             .navigationTitle("Channels")

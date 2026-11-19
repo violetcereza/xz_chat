@@ -9,7 +9,6 @@ struct TimelineState {
     var acceptedSnapshot: TimelineSnapshot?
     var measuredWidth: CGFloat = 0
     var needsRemeasure = false
-    var displayedCurrentUserID: Int?
     var revision = 0
     var measuring = false
     var animating = false

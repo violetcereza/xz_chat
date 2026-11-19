@@ -26,7 +26,7 @@ struct MessageTimelineView: View {
                 TimelineRowView(
                     record: record, presentation: state.displayedPresentations[record.id], placement: placement,
                     width: geometry.size.width,
-                    currentUserID: state.displayedCurrentUserID, baseURL: baseURL, reduceMotion: reduceMotion,
+                    currentUserID: currentUserID, baseURL: baseURL, reduceMotion: reduceMotion,
                     measuresGeometry: false, onNavigate: onNavigate
                 )
                 .modifier(TimelineRowPosition(
@@ -80,9 +80,6 @@ struct MessageTimelineView: View {
         state.lockedAnchor = anchorMessageID
         state.acceptedSnapshot = snapshot
         state.measuredWidth = geometry.size.width
-        if state.storage.records.isEmpty {
-            state.displayedCurrentUserID = currentUserID
-        }
         state.storage.merge(snapshot)
         state.pendingPresentations = state.storage.presentations(topic: topic)
         state.revision += 1
@@ -119,7 +116,6 @@ struct MessageTimelineView: View {
             withTransaction(\.scrollContentOffsetAdjustmentBehavior, .disabled) {
                 // A nil parent animation alone does not suppress row-level animations.
                 withTransaction(\.disablesAnimations, change.initial) {
-                    state.displayedCurrentUserID = currentUserID
                     state.displayedPresentations = state.pendingPresentations
                     state.layout = next
                     onApply(change)

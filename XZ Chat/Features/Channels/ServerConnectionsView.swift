@@ -69,7 +69,20 @@ struct ServerConnectionsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") {
+                        if selection == .password && connection.account == nil {
+                            signIn()
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .disabled(connection.isSigningIn)
+                }
+            }
+            .onChange(of: connection.isSigningIn) { _, signingIn in
+                guard !signingIn else { return }
+                if connection.account != nil && connection.mode == .password {
+                    dismiss()
                 }
             }
             .onChange(of: selection) { _, mode in
@@ -87,7 +100,11 @@ struct ServerConnectionsView: View {
     }
 
     private func signIn() {
-        guard !connection.isSigningIn, !password.isEmpty else { return }
+        guard !connection.isSigningIn else { return }
+        guard !password.isEmpty else {
+            connection.errorMessage = "Enter your password."
+            return
+        }
         connection.signIn(server: server, username: username, password: password)
         password = ""
     }
