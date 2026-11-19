@@ -64,13 +64,17 @@ struct TimelineRowView: View {
         let item = expandedPresentation
         return VStack(alignment: .leading, spacing: 0) {
             if let header = item.header, !header.isEmpty {
-                Button { onNavigate(header, record.id) } label: {
-                    TopicPill(text: header.lowercased())
-                    .padding(.top, 12)
-                    .padding(.leading, 32+12)
+                HStack(spacing: 0) {
+                    if outgoing { Spacer(minLength: 0) }
+                    Button { onNavigate(header, record.id) } label: {
+                        TopicPill(text: header.lowercased())
+                            .padding(.top, 12)
+                            .padding(outgoing ? .trailing : .leading, outgoing ? 0 : 32+12)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Focuses this topic")
+                    if !outgoing { Spacer(minLength: 0) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Focuses this topic")
             }
             HStack(alignment: .bottom, spacing: 8) {
                 if outgoing { Spacer(minLength: 0) }

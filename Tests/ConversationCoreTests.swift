@@ -7,6 +7,23 @@ private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: Stri
             timestamp: id, subject: topic, avatar_url: nil)
 }
 
+@Test func stickyTopicTracksGroupStartsInBothDirections() {
+    let messages = [message(1), message(2), message(3, topic: "b"), message(4)]
+    var scroll = ConversationScrollState()
+    for (index, message) in messages.enumerated() {
+        scroll.layout.placements[.message(message.id)] = .init(y: CGFloat(index * 100), height: 100, expanded: true)
+    }
+    #expect(scroll.topicAtTop(messages: []) == nil)
+    for (offset, expected) in [(-20, "a"), (199, "a"), (200, "b"), (299, "b"), (300, "a"), (250, "b"), (100, "a")] {
+        scroll.viewport.contentOffset = CGFloat(offset)
+        #expect(scroll.topicAtTop(messages: messages) == expected)
+    }
+    scroll.timelineOrigin = 50
+    scroll.viewport.insets.top = 20
+    scroll.viewport.contentOffset = 230
+    #expect(scroll.topicAtTop(messages: messages) == "b")
+}
+
 @Test func summariesCombineTopicsAndPreserveBoundaries() {
     let messages = [message(1), message(2, topic: "b"), message(3, topic: "c"),
                     message(4, topic: "b", sender: 2), message(5)]

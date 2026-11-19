@@ -37,7 +37,8 @@ struct TopicActivitySummaryView: View {
                     .scaleEffect(0.7)
                     .frame(width: 22.4, height: 22.4)
                     .saturation(0)
-                    .brightness(colorScheme == .dark ? -0.1 : 0.1)
+                    .brightness(colorScheme == .dark ? 0 : 0.1)
+                    .colorInvert()
                     .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.4))
             }
         }

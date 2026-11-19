@@ -14,7 +14,7 @@ struct ComposerTopicBanner: View {
                 Image(systemName: "pencil")
                     .font(.body)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 15)
             .frame(minHeight: 36)
             .background(Color(.systemBackground), in: Capsule())
             .overlay {

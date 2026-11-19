@@ -21,7 +21,7 @@ struct ConversationNavigationBar: View {
 
             VStack(alignment: .trailing, spacing: -8) {
                 VStack(spacing: 2) {
-                    Text(channel)
+                    Text("#\(channel)")
                         .font(.headline)
                         .lineLimit(1)
                     if let selectedTopic {
