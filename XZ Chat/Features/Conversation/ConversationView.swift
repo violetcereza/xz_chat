@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ConversationView: View {
+    @Environment(\.dismiss) private var dismiss
     @State private var model: ConversationModel
     @State private var selectedTopic: String?
     @State private var currentUserID: Int?
@@ -49,13 +50,18 @@ struct ConversationView: View {
                 onSend: sendMessage
             )
         }
-        .navigationTitle(selectedTopic ?? "#\(model.channel.name)")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if selectedTopic != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("All messages") { switchMode(to: nil, fixedMessageID: firstVisibleMessageID) }
-                        .disabled(scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil)
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ConversationNavigationBar(
+                channel: model.channel.name,
+                selectedTopic: selectedTopic,
+                feedTopic: scroll.topicAtTop(messages: model.messages),
+                navigationDisabled: scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil
+            ) {
+                if selectedTopic != nil {
+                    switchMode(to: nil, fixedMessageID: firstVisibleMessageID)
+                } else {
+                    dismiss()
                 }
             }
         }

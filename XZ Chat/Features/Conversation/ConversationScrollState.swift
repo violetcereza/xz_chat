@@ -39,4 +39,28 @@ struct ConversationScrollState {
         displayedOrigin + frame.midY - viewport.contentOffset - viewport.insets.top
     }
 
+
+    /// The last contiguous topic group whose leading edge crossed the viewport top.
+    /// Uses row origins (including headers), not bubble centers or composer selection.
+    func topicAtTop(messages: [Message]) -> String? {
+        let positioned = messages.compactMap { message -> (Message, CGFloat)? in
+            guard let placement = layout.placements[.message(message.id)], placement.expanded else { return nil }
+            return (message, placement.y)
+        }.sorted { $0.1 < $1.1 }
+        var previousTopic: String?
+        var activeTopic: String?
+        let top = viewport.contentOffset + viewport.insets.top - displayedOrigin
+        for (message, y) in positioned {
+            let topic = message.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "general chat"
+            guard topic != previousTopic else { continue }
+            previousTopic = topic
+            if activeTopic == nil { activeTopic = topic }
+            if y <= top {
+                activeTopic = topic
+            } else {
+                break
+            }
+        }
+        return activeTopic
+    }
 }
