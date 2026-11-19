@@ -54,7 +54,7 @@ struct ConversationView: View {
             )
         }
         .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .safeAreaInset(edge: .top, spacing: -20) {
             ConversationNavigationBar(
                 channel: model.channel.name,
                 selectedTopic: selectedTopic,

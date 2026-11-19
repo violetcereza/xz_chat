@@ -12,8 +12,8 @@
 - scroll to bottom button
 - when timeline is too short, anchor on bottom edge of screen
 - author id takes a second to load and animates
-- 
 - timeline reordering algorithm!!
 - overall timeline caching and rendering toolkit for perforance
   - A ScrollView with a LazyVStack would let SwiftUI own content sizing and keyboard adjustment, replacing much of our custom timeline offsets and settlement logic.
   - The main tradeoff is animation: a lazy stack can animate visible rows expanding and collapsing, but the existing animation that moves individual messages together across topic/feed layouts would need to be redesigned. I recommend this approach for more reliable scrolling.
+- .colorInvert() avatar

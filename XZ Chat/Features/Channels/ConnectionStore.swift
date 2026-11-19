@@ -26,7 +26,11 @@ final class ConnectionStore {
             mode = saved
         } else {
             let mock = defaults.object(forKey: "useMockConnection") as? Bool ?? ZulipConfig.useMockData
-            mode = mock ? .mock : .configured
+            if let savedAccount = try? (storage ?? AccountKeychain()).load(), savedAccount != nil {
+                mode = .password
+            } else {
+                mode = .mock
+            }
             defaults.set(mode.rawValue, forKey: "connectionMode")
         }
         do { account = try self.storage.load() }
@@ -108,11 +112,11 @@ final class ConnectionStore {
     }
 
     private func rebuildClient() {
-        currentUserID = mode == .mock ? MockData.currentUserID : mode == .password ? account?.userID : nil
+        currentUserID = mode == .mock ? MockData.currentUserID : account?.userID
         switch mode {
-        case .mock, .configured:
+        case .mock:
             client = ZulipClient(baseURL: ZulipConfig.serverURL, email: ZulipConfig.email,
-                                 apiKey: ZulipConfig.apiKey, useMock: mode == .mock)
+                                 apiKey: ZulipConfig.apiKey, useMock: true)
         case .password:
             client = account.map {
                 ZulipClient(baseURL: $0.serverURL, email: $0.email, apiKey: $0.apiKey, useMock: false)
@@ -121,3 +125,4 @@ final class ConnectionStore {
         identity = UUID()
     }
 }
+

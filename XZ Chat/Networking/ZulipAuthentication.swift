@@ -8,7 +8,7 @@ struct PasswordAccount: Codable {
 }
 
 enum ConnectionMode: String, CaseIterable {
-    case mock, configured, password
+    case mock, password
 }
 
 enum AuthenticationError: LocalizedError {

@@ -82,3 +82,7 @@ struct ChannelListView: View {
         }
     }
 }
+
+#Preview {
+    ContentView()
+}

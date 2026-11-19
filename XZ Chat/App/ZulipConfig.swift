@@ -18,5 +18,5 @@ enum ZulipConfig {
     // Get your API key in Zulip web: Settings → Account & privacy → Manage your API key.
     static let serverURL = URL(string: "https://everdark.zulipchat.com")!
     static let email = "violet@clarkberg.org"
-    static let apiKey = "pzxOX6XbyFHnsIea1WU7uRDntUw0NtRx"
+    static let apiKey = ""
 }

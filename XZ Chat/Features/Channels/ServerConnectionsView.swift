@@ -21,7 +21,7 @@ struct ServerConnectionsView: View {
                 Section {
                     Picker("Connection", selection: $selection) {
                         Text("Demo").tag(ConnectionMode.mock)
-                        Text("API key").tag(ConnectionMode.configured)
+                        // Text("API key").tag(ConnectionMode.configured)
                         Text("Password").tag(ConnectionMode.password)
                     }
                     .pickerStyle(.segmented)
@@ -36,33 +36,29 @@ struct ServerConnectionsView: View {
                                 connection.signOut()
                             }
                         }
-                    }
-                    Section(connection.account == nil ? "Sign In" : "Sign In to Another Account") {
-                        TextField("Server URL", text: $server)
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        TextField("Email or username", text: $username)
-                            .textContentType(.username)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        SecureField("Password", text: $password)
-                            .textContentType(.password)
-                            .onSubmit(signIn)
-                        Button(action: signIn) {
-                            HStack {
-                                Text("Sign In")
-                                if connection.isSigningIn { Spacer(); ProgressView() }
+                    } else {
+                        Section("Sign In") {
+                            TextField("Server URL", text: $server)
+                                .keyboardType(.URL)
+                                .textContentType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            TextField("Email or username", text: $username)
+                                .textContentType(.username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            SecureField("Password", text: $password)
+                                .textContentType(.password)
+                                .onSubmit(signIn)
+                            Button(action: signIn) {
+                                HStack {
+                                    Text("Sign In")
+                                    if connection.isSigningIn { Spacer(); ProgressView() }
+                                }
                             }
+                            .disabled(connection.isSigningIn || server.isEmpty || username.isEmpty || password.isEmpty)
                         }
-                        .disabled(connection.isSigningIn || server.isEmpty || username.isEmpty || password.isEmpty)
-                    }
-                    .disabled(connection.isSigningIn)
-                } else if selection == .configured {
-                    Section {
-                        Text("Uses the server URL, email, and API key in ZulipConfig.")
-                            .foregroundStyle(.secondary)
+                        .disabled(connection.isSigningIn)
                     }
                 }
                 if let error = connection.errorMessage {
@@ -81,7 +77,7 @@ struct ServerConnectionsView: View {
                 connection.cancelLogin()
                 connection.errorMessage = nil
                 // An unsuccessful new login must not replace the current connection.
-                if mode != .password || connection.account != nil { connection.select(mode) }
+                if mode == .mock || (mode == .password && connection.account != nil) { connection.select(mode) }
             }
             .onDisappear {
                 password = ""
