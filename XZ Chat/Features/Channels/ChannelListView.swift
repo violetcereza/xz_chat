@@ -1,19 +1,13 @@
 import SwiftUI
 
 struct ChannelListView: View {
-    let client: ZulipClient
-    @Binding var useMock: Bool
-    @State private var channels: [Channel]
+    let connection: ConnectionStore
+    @State private var channels: [Channel] = []
     @State private var navigationPath: [Channel] = []
     @State private var showsConnections = false
     @State private var isLoading = false
     @State private var loadFailed = false
-
-    init(client: ZulipClient, useMock: Binding<Bool>, channels: [Channel] = []) {
-        self.client = client
-        _useMock = useMock
-        _channels = State(initialValue: channels)
-    }
+    @State private var requestID = UUID()
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -21,7 +15,13 @@ struct ChannelListView: View {
                 NavigationLink(channel.name, value: channel)
             }
             .overlay {
-                if isLoading && channels.isEmpty {
+                if connection.client == nil {
+                    ContentUnavailableView {
+                        Label("Sign in to view channels", systemImage: "person.crop.circle")
+                    } actions: {
+                        Button("Server Connections") { showsConnections = true }
+                    }
+                } else if isLoading && channels.isEmpty {
                     ProgressView()
                 } else if loadFailed {
                     ContentUnavailableView {
@@ -34,20 +34,22 @@ struct ChannelListView: View {
             .navigationTitle("Channels")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Server connections", systemImage: "gearshape") {
-                        showsConnections = true
-                    }
+                    Button("Server connections", systemImage: "gearshape") { showsConnections = true }
                 }
             }
             .sheet(isPresented: $showsConnections) {
-                ServerConnectionsView(useMock: $useMock)
+                ServerConnectionsView(connection: connection)
             }
-            .navigationDestination(for: Channel.self) {
-                ChannelConversationView(client: client, channel: $0, onBack: {
-                    navigationPath.removeAll()
-                })
+            .navigationDestination(for: Channel.self) { channel in
+                if let client = connection.client {
+                    ChannelConversationView(client: client, channel: channel, onBack: {
+                        navigationPath.removeAll()
+                    })
+                    .id(connection.identity)
+                }
             }
-            .task(id: client.useMock) {
+            .task(id: connection.identity) {
+                navigationPath.removeAll()
                 channels = []
                 await loadChannels()
             }
@@ -55,23 +57,25 @@ struct ChannelListView: View {
     }
 
     private func loadChannels() async {
-        isLoading = true
+        let request = UUID()
+        requestID = request
+        let identity = connection.identity
         loadFailed = false
+        guard let client = connection.client else { isLoading = false; return }
+        isLoading = true
         do {
             let loaded = try await client.channels()
             try Task.checkCancellation()
+            guard connection.identity == identity, requestID == request else { return }
             channels = loaded
             isLoading = false
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, connection.identity == identity, requestID == request else { return }
             isLoading = false
+            if (error as? URLError)?.code == .userAuthenticationRequired {
+                connection.credentialsRejected(for: identity)
+            }
             loadFailed = true
         }
-    }
-}
-
-struct ChannelListView_Previews: PreviewProvider {
-    static var previews: some View {
-        ChannelListView(client: .preview, useMock: .constant(true), channels: Channel.samples)
     }
 }
