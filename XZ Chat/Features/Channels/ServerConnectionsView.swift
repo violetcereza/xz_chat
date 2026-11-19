@@ -20,11 +20,11 @@ struct ServerConnectionsView: View {
             Form {
                 Section {
                     Picker("Connection", selection: $selection) {
-                        Text("Mock data").tag(ConnectionMode.mock)
-                        Text("API key from config").tag(ConnectionMode.configured)
-                        Text("Password authentication").tag(ConnectionMode.password)
+                        Text("Demo").tag(ConnectionMode.mock)
+                        Text("API key").tag(ConnectionMode.configured)
+                        Text("Password").tag(ConnectionMode.password)
                     }
-                    .pickerStyle(.inline)
+                    .pickerStyle(.segmented)
                 }
                 if selection == .password {
                     if let account = connection.account {

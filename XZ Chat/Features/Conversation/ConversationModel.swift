@@ -13,11 +13,13 @@ import Observation
 final class ConversationModel {
     private(set) var messages: [Message] = []
     let client: ZulipClient
+    let currentUserID: Int?
     let channel: Channel
     let initialTopic: String?
     private var pollTask: Task<Void, Never>?
 
-    init(client: ZulipClient, channel: Channel, topic: String?, messages: [Message] = []) {
+    init(client: ZulipClient, channel: Channel, topic: String?, currentUserID: Int?, messages: [Message] = []) {
+        self.currentUserID = currentUserID
         self.client = client
         self.channel = channel
         self.initialTopic = topic
@@ -26,10 +28,6 @@ final class ConversationModel {
 
     func send(_ text: String, topic: String) async throws {
         try await client.send(channel: channel.name, topic: topic, content: text)
-    }
-
-    func currentUserID() async throws -> Int {
-        try await client.currentUserID()
     }
 
     func startPolling() {

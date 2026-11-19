@@ -4,6 +4,7 @@ struct PasswordAccount: Codable {
     let serverURL: URL
     let email: String
     let apiKey: String
+    var userID: Int? = nil
 }
 
 enum ConnectionMode: String, CaseIterable {
@@ -69,7 +70,7 @@ struct ZulipAuthentication {
             throw AuthenticationError.message("The server returned incomplete login credentials.")
         }
         try Task.checkCancellation()
-        return PasswordAccount(serverURL: url, email: credentials.email, apiKey: credentials.api_key)
+        return PasswordAccount(serverURL: url, email: credentials.email, apiKey: credentials.api_key, userID: credentials.user_id)
     }
 
     static func formData(_ fields: [String: String]) -> Data {
@@ -106,7 +107,7 @@ struct ZulipAuthentication {
         let authentication_methods: [String: Bool]
         let require_email_format_usernames: Bool
     }
-    private struct Credentials: Decodable { let email: String; let api_key: String }
+    private struct Credentials: Decodable { let email: String; let api_key: String; let user_id: Int? }
 }
 
 private final class AuthenticationRedirectPolicy: NSObject, URLSessionTaskDelegate {

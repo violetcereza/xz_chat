@@ -58,6 +58,7 @@ struct TimelineRowView: View {
             .modifier(TimelineRowVisibility(visible: placement.summary, scales: false, reduceMotion: reduceMotion))
         }
         .frame(width: width, height: placement.height, alignment: .topLeading)
+        .clipped()
     }
 
     private var expandedContent: some View {

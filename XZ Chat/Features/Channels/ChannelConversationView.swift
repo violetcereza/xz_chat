@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Resolves the channel's latest topic before presenting its timeline.
+/// Loads the channel's latest messages before presenting its feed.
 struct ChannelConversationView: View {
     let client: ZulipClient
     let channel: Channel
+    let currentUserID: Int?
     let onBack: () -> Void
     @State private var model: ConversationModel?
     @State private var failed = false
@@ -22,6 +23,7 @@ struct ChannelConversationView: View {
                 ProgressView()
             }
         }
+        .background { ConversationBackGesture() }
         .task { if model == nil { await load() } }
     }
 
@@ -30,9 +32,7 @@ struct ChannelConversationView: View {
         do {
             let messages = try await client.messages(channel: channel.name, topic: nil)
             try Task.checkCancellation()
-            let latest = messages.max { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
-            let topic = latest?.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "general chat"
-            model = ConversationModel(client: client, channel: channel, topic: topic, messages: messages)
+            model = ConversationModel(client: client, channel: channel, topic: nil, currentUserID: currentUserID, messages: messages)
         } catch is CancellationError {
         } catch {
             failed = true

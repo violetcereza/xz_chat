@@ -4,7 +4,6 @@ struct ConversationView: View {
     private let onBack: () -> Void
     @State private var model: ConversationModel
     @State private var selectedTopic: String?
-    @State private var currentUserID: Int?
     @State private var viewportTop: CGFloat = 0
     @State private var stickyTopicTop: CGFloat = 0
     @State private var position = ScrollPosition()
@@ -23,7 +22,7 @@ struct ConversationView: View {
                     messages: model.messages, topic: selectedTopic,
                     geometry: timelineGeometry(size: geometry.size),
                     anchorMessageID: scroll.navigationAnchorID ?? scroll.centerMessageID,
-                    currentUserID: currentUserID, baseURL: model.client.baseURL,
+                    currentUserID: model.currentUserID, baseURL: model.client.baseURL,
                     onNavigate: switchMode, onPrepare: prepareLayout,
                     onApply: applyLayout, onComplete: completeLayout
                 )
@@ -74,7 +73,6 @@ struct ConversationView: View {
         }
 
         .onAppear { model.startPolling() }
-        .task { currentUserID = try? await model.currentUserID() }
         .onDisappear {
             model.stopPolling()
             scroll.isTransitioning = false

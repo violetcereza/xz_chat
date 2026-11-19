@@ -12,6 +12,15 @@ sources = [
     "Features/Conversation/Timeline/TimelinePresentation.swift",
     "Features/Conversation/Timeline/TimelineLayout.swift",
     "Features/Conversation/ConversationScrollState.swift",
+    "Networking/ZulipAuthentication.swift",
+    "Networking/AccountKeychain.swift",
+    "Networking/ZulipClient.swift",
+    "Features/Channels/ConnectionStore.swift",
+    "App/ZulipConfig.swift",
+    "Models/Channel.swift",
+    "Models/Topic.swift",
+    "Support/Mock/MockData.swift",
+    "Support/Mock/MockStore.swift",
 ]
 with tempfile.TemporaryDirectory(prefix="xz-conversation-checks-") as directory:
     package = Path(directory)
@@ -20,14 +29,15 @@ with tempfile.TemporaryDirectory(prefix="xz-conversation-checks-") as directory:
     for source in sources:
         shutil.copy2(root / "XZ Chat" / source, package / "Sources/ConversationCore")
     shutil.copy2(root / "Tests/ConversationCoreTests.swift", package / "Tests/ConversationCoreTests")
+    shutil.copy2(root / "Tests/AuthenticationTests.swift", package / "Tests/ConversationCoreTests")
     (package / "Package.swift").write_text('''// swift-tools-version: 6.2
 import PackageDescription
 let package = Package(
     name: "ConversationCore",
     platforms: [.macOS(.v26)],
     targets: [
-        .target(name: "ConversationCore"),
-        .testTarget(name: "ConversationCoreTests", dependencies: ["ConversationCore"])
+        .target(name: "ConversationCore", swiftSettings: [.defaultIsolation(MainActor.self)]),
+        .testTarget(name: "ConversationCoreTests", dependencies: ["ConversationCore"], swiftSettings: [.defaultIsolation(MainActor.self)])
     ]
 )
 ''')

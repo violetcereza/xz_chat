@@ -5,6 +5,7 @@ final class ConnectionStore {
     private(set) var mode: ConnectionMode
     private(set) var account: PasswordAccount?
     private(set) var client: ZulipClient?
+    private(set) var currentUserID: Int?
     private(set) var identity = UUID()
     private(set) var isSigningIn = false
     var errorMessage: String?
@@ -16,11 +17,11 @@ final class ConnectionStore {
     @ObservationIgnored private var loginID: UUID?
 
     init(defaults: UserDefaults = .standard,
-         storage: any AccountCredentialStorage = AccountKeychain(),
-         authentication: ZulipAuthentication = ZulipAuthentication()) {
+         storage: (any AccountCredentialStorage)? = nil,
+         authentication: ZulipAuthentication? = nil) {
         self.defaults = defaults
-        self.storage = storage
-        self.authentication = authentication
+        self.storage = storage ?? AccountKeychain()
+        self.authentication = authentication ?? ZulipAuthentication()
         if let raw = defaults.string(forKey: "connectionMode"), let saved = ConnectionMode(rawValue: raw) {
             mode = saved
         } else {
@@ -28,7 +29,7 @@ final class ConnectionStore {
             mode = mock ? .mock : .configured
             defaults.set(mode.rawValue, forKey: "connectionMode")
         }
-        do { account = try storage.load() }
+        do { account = try self.storage.load() }
         catch { errorMessage = "Unable to restore the saved account. Sign in again or choose another connection." }
         rebuildClient()
     }
@@ -90,7 +91,24 @@ final class ConnectionStore {
         errorMessage = "Your saved login is no longer valid. Please sign in again."
     }
 
+    /// Resolve once per connection, before exposing conversations. Older servers may omit user_id at login.
+    func resolveCurrentUserID() async throws {
+        guard currentUserID == nil, let client else { return }
+        let identity = identity
+        let userID = try await client.currentUserID()
+        try Task.checkCancellation()
+        guard self.identity == identity else { return }
+        currentUserID = userID
+        if mode == .password, var saved = account {
+            saved.userID = userID
+            account = saved
+            do { try storage.save(saved) }
+            catch { errorMessage = error.localizedDescription }
+        }
+    }
+
     private func rebuildClient() {
+        currentUserID = mode == .mock ? MockData.currentUserID : mode == .password ? account?.userID : nil
         switch mode {
         case .mock, .configured:
             client = ZulipClient(baseURL: ZulipConfig.serverURL, email: ZulipConfig.email,

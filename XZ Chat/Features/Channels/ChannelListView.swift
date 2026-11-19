@@ -42,7 +42,7 @@ struct ChannelListView: View {
             }
             .navigationDestination(for: Channel.self) { channel in
                 if let client = connection.client {
-                    ChannelConversationView(client: client, channel: channel, onBack: {
+                    ChannelConversationView(client: client, channel: channel, currentUserID: connection.currentUserID, onBack: {
                         navigationPath.removeAll()
                     })
                     .id(connection.identity)
@@ -64,6 +64,9 @@ struct ChannelListView: View {
         guard let client = connection.client else { isLoading = false; return }
         isLoading = true
         do {
+            try await connection.resolveCurrentUserID()
+            try Task.checkCancellation()
+            guard connection.identity == identity, requestID == request else { return }
             let loaded = try await client.channels()
             try Task.checkCancellation()
             guard connection.identity == identity, requestID == request else { return }

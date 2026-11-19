@@ -31,6 +31,9 @@ final class ZulipClient {
         req.httpMethod = method
         req.setValue(authHeader, forHTTPHeaderField: "Authorization")
         let (data, resp) = try await URLSession.shared.data(for: req)
+        if (resp as? HTTPURLResponse)?.statusCode == 401 {
+            throw URLError(.userAuthenticationRequired)
+        }
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }

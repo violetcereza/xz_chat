@@ -14,7 +14,7 @@ struct ConversationPreview: PreviewProvider {
         NavigationStack {
             ConversationView(model: ConversationModel(
                 client: .preview, channel: Channel.samples[0],
-                topic: topic, messages: Message.samples))
+                topic: topic, currentUserID: MockData.currentUserID, messages: Message.samples))
         }
     }
 }
