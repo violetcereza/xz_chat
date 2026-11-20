@@ -86,7 +86,7 @@ struct ConversationScrollState {
         }
         // Compare against the actual timeline, not the temporary scroll extent
         // reserved during transitions. Insets exclude the composer and keyboard.
-        //  ¯\_(ツ)_/¯ this is not right
+        //  ¯\_(ツ)_/¯ this is not right TODO
         let visibleBottom = viewport.contentOffset + viewport.size.height + viewport.insets.bottom + 40
         let timelineBottom = displayedOrigin + layout.height
         if viewport.size.height > 0, !layout.bubbles.isEmpty,

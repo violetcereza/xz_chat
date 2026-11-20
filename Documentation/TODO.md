@@ -11,6 +11,7 @@
 	- Sending voice messages
 	- sending media
 	- video call button
+	- DMs
 - UI improvements
 	- overall timeline caching and rendering toolkit for performance
 	  - A ScrollView with a LazyVStack would let SwiftUI own content sizing and keyboard adjustment, replacing much of our custom timeline offsets and settlement logic.
@@ -20,6 +21,7 @@
 	- topic selector for compose
 	- scroll to bottom button
 	- drag down to refresh / polling?
+	- save drafts button
 - Fixes
 	- isExternallyFocused is redundant state, store in either composer or 
 	- fix ConversationScrollState visibleBottom for composerTopic 

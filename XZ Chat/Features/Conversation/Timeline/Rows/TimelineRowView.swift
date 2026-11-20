@@ -5,7 +5,7 @@ struct TimelineRowView: View {
     let presentation: TimelinePresentation?
     let placement: TimelinePlacement
     let width: CGFloat
-    private var bubbleWidth: CGFloat { min(480, max(0, width - 72) * 0.85) }
+    private var bubbleWidth: CGFloat { min(480, max(0, width - 72) * 0.95) }
     let currentUserID: Int?
     let baseURL: URL
     let reduceMotion: Bool
