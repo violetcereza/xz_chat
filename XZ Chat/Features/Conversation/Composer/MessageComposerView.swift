@@ -5,17 +5,23 @@ struct MessageComposerView: View {
     @State private var draftTopic: String?
     @State private var isEditingTopic = false
     @FocusState private var isMessageFocused: Bool
+    @Binding var isExternallyFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     let suggestedTopic: String
     let onSend: (_ text: String, _ topic: String) -> Void
 
+    init(suggestedTopic: String, isExternallyFocused: Binding<Bool>, onSend: @escaping (_ text: String, _ topic: String) -> Void) {
+        self._isExternallyFocused = isExternallyFocused
+        self.suggestedTopic = suggestedTopic
+        self.onSend = onSend
+    }
+
     private var topic: String { draftTopic ?? normalizedTopic(suggestedTopic) }
     private var showsTopic: Bool { isMessageFocused || !draft.isEmpty || isEditingTopic }
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    // Match Signal's subtle light/dark tint while leaving edge lighting to native glass.
     private var composerGlass: Glass {
         .regular.tint(colorScheme == .dark ? .black.opacity(0.2) : .white.opacity(0.12))
     }
@@ -65,10 +71,14 @@ struct MessageComposerView: View {
             } else {
                 releaseTopicIfIdle()
             }
+            isExternallyFocused = focused
         }
         .onChange(of: draft) { _, value in
             if !value.isEmpty { pinTopic() }
             releaseTopicIfIdle()
+        }
+        .onChange(of: isExternallyFocused) { _, value in
+            isMessageFocused = value
         }
         .sheet(isPresented: $isEditingTopic, onDismiss: {
             isMessageFocused = true

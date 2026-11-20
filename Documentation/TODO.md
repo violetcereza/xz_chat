@@ -4,9 +4,13 @@
 		- emoji reacts + msg interactions
 		- large emoji
 		- custom emoji
-	- media
+	- Viewing media
 	- timeline reordering algorithm!!
 	- View user profile
+	- Notifications
+	- Sending voice messages
+	- sending media
+	- video call button
 - UI improvements
 	- overall timeline caching and rendering toolkit for performance
 	  - A ScrollView with a LazyVStack would let SwiftUI own content sizing and keyboard adjustment, replacing much of our custom timeline offsets and settlement logic.
@@ -14,7 +18,10 @@
 	- Animation for sticky topic capsule in feed 
 	- channel list
 	- topic selector for compose
-	- compose topic should be last message topic on feed bottom
 	- scroll to bottom button
 	- drag down to refresh / polling?
 - Fixes
+	- isExternallyFocused is redundant state, store in either composer or 
+	- fix ConversationScrollState visibleBottom for composerTopic 
+	- empty signups feed align to top
+

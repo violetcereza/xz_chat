@@ -8,6 +8,7 @@ struct ConversationView: View {
     @State private var stickyTopicTop: CGFloat = 0
     @State private var position = ScrollPosition()
     @State private var scroll = ConversationScrollState()
+    @State private var isComposing = false
 
     init(model: ConversationModel, onBack: @escaping () -> Void = {}) {
         self.onBack = onBack
@@ -32,8 +33,10 @@ struct ConversationView: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { viewportTop = $0 }
             .scrollPosition($position)
             .scrollDisabled(scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil)
-            .scrollDismissesKeyboard(.immediately)
+            .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
+//            .contentShape(Rectangle())
+            .gesture(TapGesture().onEnded { isComposing = false })
             .onScrollGeometryChange(for: TimelineScrollGeometry.self) { value in
                 TimelineScrollGeometry(
                     offset: value.contentOffset.y, size: value.containerSize,
@@ -50,6 +53,7 @@ struct ConversationView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposerView(
                 suggestedTopic: composerTopic,
+                isExternallyFocused: $isComposing,
                 onSend: sendMessage
             )
         }
@@ -58,13 +62,14 @@ struct ConversationView: View {
             ConversationNavigationBar(
                 channel: model.channel.name,
                 selectedTopic: selectedTopic,
-                feedTopic: scroll.topicAtTop(messages: model.messages, stickyOffset: stickyOffset),
+                feedTopic: scroll.composerTopic(messages: model.messages, selectedTopic: selectedTopic, stickyOffset: stickyOffset),
                 navigationDisabled: scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil,
                 onToggle: {
                     let topic = selectedTopic == nil
-                        ? scroll.topicAtTop(messages: model.messages, stickyOffset: stickyOffset) ?? "general chat"
+                        ? scroll.composerTopic(messages: model.messages, selectedTopic: selectedTopic, stickyOffset: stickyOffset)
                         : nil
                     updateCenter()
+                    /// TODO: switch to topMessageID? because we are choosing topic based on top
                     switchMode(to: topic, fixedMessageID: scroll.centerMessageID)
                 },
                 onStickyPosition: { stickyTopicTop = $0 },

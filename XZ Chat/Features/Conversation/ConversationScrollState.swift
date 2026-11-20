@@ -86,11 +86,13 @@ struct ConversationScrollState {
         }
         // Compare against the actual timeline, not the temporary scroll extent
         // reserved during transitions. Insets exclude the composer and keyboard.
-        let visibleBottom = viewport.contentOffset + viewport.size.height - viewport.insets.bottom
+        //  ¯\_(ツ)_/¯ this is not right
+        let visibleBottom = viewport.contentOffset + viewport.size.height + viewport.insets.bottom + 40
         let timelineBottom = displayedOrigin + layout.height
         if viewport.size.height > 0, !layout.bubbles.isEmpty,
            visibleBottom >= timelineBottom - 2,
            let last = messages.max(by: { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }) {
+//            return "TESTTTTY"
             return last.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "general chat"
         }
         return topicAtTop(messages: messages, stickyOffset: stickyOffset) ?? "general chat"
