@@ -1,20 +1,38 @@
 import SwiftUI
 
-struct TimelineSizes: Equatable {
-    var revision = 0
-    var values: [TimelineID: TimelineNaturalSize] = [:]
+/// High-frequency geometry is deliberately not observable.
+final class TimelineGeometryStore {
+    var rows: [TimelineID: CGRect] = [:]
+    var bubbles: [TimelineID: CGRect] = [:]
+    var offset: CGFloat = 0
+    var topInset: CGFloat = 0
+    var maximumOffset: CGFloat = 0
+    var viewportHeight: CGFloat = 0
+    var appliedBottomSpace: CGFloat = 0
+    var topBleed: CGFloat = 0
+    var bottomBleed: CGFloat = 0
+
+    func snapshot(_ presentations: [TimelinePresentation]) -> [TimelineID: TimelineRowSnapshot] {
+        var result: [TimelineID: TimelineRowSnapshot] = [:]
+        for presentation in presentations {
+            guard let frame = rows[presentation.row.id],
+                  frame.maxY > -topBleed - 80, frame.minY < viewportHeight + bottomBleed + 80 else { continue }
+            result[presentation.row.id] = TimelineRowSnapshot(
+                presentation: presentation, frame: frame,
+                bubbleTop: bubbles[presentation.row.id]?.minY ?? frame.minY
+            )
+        }
+        return result
+    }
 }
 
-struct TimelineSizesKey: PreferenceKey {
-    static var defaultValue: TimelineSizes { TimelineSizes() }
-
-    static func reduce(value: inout TimelineSizes, nextValue: () -> TimelineSizes) {
-        let next = nextValue()
-        value.revision = max(value.revision, next.revision)
-        value.values.merge(next.values) { old, new in
-            TimelineNaturalSize(height: max(old.height, new.height),
-                                bubbleMidY: max(old.bubbleMidY, new.bubbleMidY),
-                                bubbleHeight: max(old.bubbleHeight, new.bubbleHeight))
-        }
-    }
+struct TimelineScrollMetrics: Equatable {
+    var offset: CGFloat
+    var topInset: CGFloat
+    var maximumOffset: CGFloat
+    var height: CGFloat
+    var contentHeight: CGFloat
+    var bottomInset: CGFloat
+    var visibleBottom: CGFloat
+    var atBottom: Bool
 }

@@ -9,6 +9,7 @@ struct TimelineRow: Identifiable {
     nonisolated enum ID: Hashable, Sendable {
         case message(Int)
         case summary(Int)
+        case bottom
     }
 
     var id: ID { isSummary ? .summary(message.id) : .message(message.id) }

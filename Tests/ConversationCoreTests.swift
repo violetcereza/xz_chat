@@ -2,71 +2,9 @@ import Foundation
 import Testing
 @testable import ConversationCore
 
-@Test func timelineDestinationsPreventGapsBeforeAnimation() {
-    var scroll = ConversationScrollState()
-    scroll.viewport.size = CGSize(width: 320, height: 600)
-    scroll.viewport.insets.top = 50
-    scroll.viewport.insets.bottom = 100
-    scroll.viewport.contentOffset = 200
-    var layout = TimelineLayout()
-    layout.bubbles[.message(1)] = CGRect(x: 0, y: 0, width: 300, height: 1000)
-    #expect(scroll.destinationOrigin(for: layout, proposed: 0, initial: true) == -300)
-    #expect(scroll.destinationOrigin(for: layout, proposed: -500, initial: false) == -300)
-    #expect(scroll.destinationOrigin(for: layout, proposed: 400, initial: false) == 250)
-    #expect(scroll.destinationOrigin(for: layout, proposed: 20, initial: false) == 20)
-    layout.bubbles[.message(1)] = CGRect(x: 0, y: 0, width: 300, height: 200)
-    #expect(scroll.destinationOrigin(for: layout, proposed: 0, initial: false) == 500)
-    scroll.layout = layout
-    #expect(scroll.restingOrigin == 250)
-    let destination = scroll.destinationOrigin(for: layout, proposed: 0, initial: false)
-    let rebasedOffset = scroll.viewport.contentOffset + scroll.restingOrigin - destination
-    #expect(destination - scroll.viewport.contentOffset == scroll.restingOrigin - rebasedOffset)
-    #expect(scroll.destinationOrigin(for: TimelineLayout(), proposed: 10, initial: true) == 10)
-}
-
-@Test func composerUsesStickyTopicExceptAtTimelineBottom() {
-    let messages = [message(1), message(2, topic: "b")]
-    var scroll = ConversationScrollState()
-    scroll.viewport.size = CGSize(width: 320, height: 500)
-    scroll.viewport.insets.bottom = 100
-    scroll.layout.height = 800
-    scroll.layout.placements[.message(1)] = .init(y: 0, height: 600, expanded: true)
-    scroll.layout.placements[.message(2)] = .init(y: 600, height: 192, expanded: true)
-    scroll.layout.bubbles[.message(2)] = CGRect(x: 0, y: 600, width: 300, height: 192)
-    scroll.viewport.contentOffset = 390
-    #expect(scroll.composerTopic(messages: messages, selectedTopic: nil) == "a")
-    scroll.viewport.contentOffset = 400
-    #expect(scroll.topicAtTop(messages: messages) == "a")
-    #expect(scroll.composerTopic(messages: messages, selectedTopic: nil) == "b")
-    #expect(scroll.composerTopic(messages: messages, selectedTopic: "a") == "a")
-    scroll.viewport.contentOffset = 300
-    #expect(scroll.composerTopic(messages: messages, selectedTopic: nil) == "a")
-    #expect(ConversationScrollState().composerTopic(messages: [], selectedTopic: nil) == "general chat")
-}
-
 private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: String = "hello") -> Message {
     Message(id: id, sender_full_name: "Sender", sender_id: sender, content: text,
             timestamp: id, subject: topic, avatar_url: nil)
-}
-
-@Test func stickyTopicTracksGroupStartsInBothDirections() {
-    let messages = [message(1), message(2), message(3, topic: "b"), message(4)]
-    var scroll = ConversationScrollState()
-    for (index, message) in messages.enumerated() {
-        scroll.layout.placements[.message(message.id)] = .init(y: CGFloat(index * 100), height: 100, expanded: true)
-    }
-    #expect(scroll.topicAtTop(messages: []) == nil)
-    for (offset, expected) in [(-20, "a"), (199, "a"), (200, "b"), (299, "b"), (300, "a"), (250, "b"), (100, "a")] {
-        scroll.viewport.contentOffset = CGFloat(offset)
-        #expect(scroll.topicAtTop(messages: messages) == expected)
-    }
-    scroll.timelineOrigin = 50
-    scroll.viewport.insets.top = 20
-    scroll.viewport.contentOffset = 230
-    #expect(scroll.topicAtTop(messages: messages) == "b")
-    #expect(scroll.topicAtTop(messages: messages, stickyOffset: -30) == "a")
-    scroll.viewport.contentOffset = 260
-    #expect(scroll.topicAtTop(messages: messages, stickyOffset: -30) == "b")
 }
 
 @Test func summariesCombineTopicsAndPreserveBoundaries() {
@@ -107,32 +45,92 @@ private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: Stri
     #expect(topic[.message(4)]?.joinsPrevious == false)
 }
 
-@Test func layoutAndCompensationPreserveAnchor() {
-    var records = TimelineRecords()
-    records.merge(.init(messages: [message(1), message(2, topic: "b"), message(3)], topic: nil))
-    var sizes: [TimelineID: TimelineNaturalSize] = [:]
-    for id in 1...3 {
-        sizes[.message(id)] = .init(height: 100, bubbleMidY: 50, bubbleHeight: 80)
-        sizes[.summary(id)] = .init(height: 40)
-    }
-    let feed = TimelineLayout.make(records: records.records, presentations: records.presentations(topic: nil), sizes: sizes, width: 320)
-    let topic = TimelineLayout.make(records: records.records, presentations: records.presentations(topic: "a"), sizes: sizes, width: 320)
-    #expect(feed.height == 308)
-    #expect(topic.height == 248)
-    #expect(topic.bubbles[.message(2)] == nil)
-    let change = TimelineLayoutChange(previous: feed, next: topic, anchor: .message(3), initial: false)
-    #expect(change.anchorDisplacement == 60)
+@Test func viewportAnchorAndCenterIgnoreOffscreenRows() {
     var scroll = ConversationScrollState()
-    scroll.viewport.contentOffset = 80
-    scroll.viewport.insets.top = 20
-    let oldFrame = feed.bubbles[.message(3)]!
-    let newFrame = topic.bubbles[.message(3)]!
-    let before = scroll.screenY(oldFrame)
-    scroll.timelineOrigin += change.anchorDisplacement
-    #expect(scroll.screenY(newFrame) == before)
-    scroll.settlement = .init(offset: 0, origin: 0, screenOrigin: -20, preservesPosition: true)
-    let settled = scroll.screenY(newFrame)
-    scroll.viewport.contentOffset = 30
-    #expect(scroll.screenY(newFrame) == settled)
-    #expect(TimelineLayoutChange(previous: feed, next: topic, anchor: .message(99), initial: false).anchorDisplacement == 0)
+    scroll.viewportHeight = 600
+    scroll.frames = [
+        .message(1): CGRect(x: 0, y: -200, width: 320, height: 100),
+        .message(2): CGRect(x: 0, y: 250, width: 320, height: 100),
+        .message(3): CGRect(x: 0, y: 700, width: 320, height: 100)
+    ]
+    #expect(scroll.centerMessageID == .message(2))
+    #expect(scroll.anchor(for: .message(2)).y == 0.5)
+    #expect(scroll.anchor(for: .message(1)).y == 0)
+    #expect(scroll.anchor(for: .message(3)).y == 1)
+}
+
+@Test func composerUsesStickyTopicExceptAtBottom() {
+    var scroll = ConversationScrollState()
+    let messages = [message(1), message(2, topic: "b")]
+    scroll.isAtBottom = false
+    #expect(scroll.composerTopic(messages: messages, selectedTopic: nil, stickyTopic: "a") == "a")
+    scroll.isAtBottom = true
+    #expect(scroll.composerTopic(messages: messages, selectedTopic: nil, stickyTopic: "a") == "b")
+    #expect(scroll.composerTopic(messages: messages, selectedTopic: "c", stickyTopic: "a") == "c")
+    #expect(scroll.composerTopic(messages: [], selectedTopic: nil, stickyTopic: nil) == "general chat")
+}
+
+@Test func stickyTopicCrossesCapsuleInBothDirections() {
+    var records = TimelineRecords()
+    records.merge(.init(messages: [message(1), message(2, topic: "b")], topic: nil))
+    let rows = records.presentations(topic: nil).values.sorted { $0.row.message.id < $1.row.message.id }
+    var scroll = ConversationScrollState()
+    scroll.frames = [.message(1): CGRect(x: 0, y: -100, width: 320, height: 100),
+                     .message(2): CGRect(x: 0, y: 20, width: 320, height: 100)]
+    #expect(scroll.topicAtTop(presentations: rows, stickyOffset: 31) == "a")
+    #expect(scroll.topicAtTop(presentations: rows, stickyOffset: 32) == "b")
+    #expect(scroll.topicAtTop(presentations: rows, stickyOffset: 31) == "a")
+}
+
+@Test func bubbleAnchorStaysFixedWhileRowAndHeaderHeightsChange() {
+    let presentation = TimelinePresentation(row: .init(message: message(1), summarizedMessages: []),
+                                          header: nil, joinsPrevious: false, joinsNext: false, topSpacing: 12)
+    let source = TimelineRowSnapshot(presentation: presentation,
+                                    frame: CGRect(x: 0, y: 200, width: 320, height: 120), bubbleTop: 240)
+    let destination = TimelineRowSnapshot(presentation: presentation,
+                                         frame: CGRect(x: 0, y: 228, width: 320, height: 92), bubbleTop: 240)
+    let row = TimelineTransitionRow(id: .message(1), source: source, destination: destination,
+                                   startFrame: source.frame, endFrame: destination.frame)
+    for step in 0...20 {
+        let progress = CGFloat(step) / 20
+        #expect(abs(row.frame(at: progress).minY + row.bubbleOffset(at: progress) - 240) < 0.001)
+        #expect(row.frame(at: progress).height >= 92)
+    }
+}
+
+@Test func disappearingMessagesCollapseIntoTheirSummary() {
+    let msg = message(2, topic: "b")
+    let bubble = TimelinePresentation(row: .init(message: msg, summarizedMessages: []),
+                                     header: nil, joinsPrevious: false, joinsNext: false, topSpacing: 12)
+    let summary = TimelinePresentation(row: .init(message: msg, summarizedMessages: [msg]),
+                                      header: nil, joinsPrevious: false, joinsNext: false, topSpacing: 0)
+    let source = TimelineRowSnapshot(presentation: bubble,
+                                    frame: CGRect(x: 0, y: 100, width: 320, height: 100), bubbleTop: 112)
+    let destination = TimelineRowSnapshot(presentation: summary,
+                                         frame: CGRect(x: 0, y: 150, width: 320, height: 50), bubbleTop: 150)
+    let transition = TimelineTransition(source: [.message(2): source], destination: [.summary(2): destination])
+    let collapsing = transition.rows.first { $0.id == .message(2) }
+    #expect(collapsing?.endFrame.height == 0)
+    #expect(collapsing?.endFrame.minY == 150)
+    #expect(transition.rows.count == 2)
+    let reverse = TimelineTransition(source: transition.destination, destination: transition.source)
+    #expect(reverse.rows.first { $0.id == .message(2) }?.startFrame.height == 0)
+}
+
+@Test func scrollBoundsUseUsableViewportWithoutCountingInsetsTwice() {
+    // Simulator regression: full height 874, top inset 130, bottom inset 94.
+    // ScrollGeometry reports the remaining 650-point viewport.
+    let maximum = ConversationScrollState.maximumOffset(
+        contentHeight: 2657, viewportHeight: 650, topInset: 130
+    )
+    #expect(maximum == 1877)
+    let desiredOffset: CGFloat = 2100.696
+    let additionalSpacer = desiredOffset - maximum
+    #expect(abs(additionalSpacer - 223.696) < 0.001)
+    #expect(abs(ConversationScrollState.maximumOffset(
+        contentHeight: 2657 + additionalSpacer, viewportHeight: 650, topInset: 130
+    ) - desiredOffset) < 0.001)
+    #expect(ConversationScrollState.maximumOffset(
+        contentHeight: 200, viewportHeight: 650, topInset: 130
+    ) == -130)
 }

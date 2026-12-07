@@ -4,210 +4,325 @@ struct ConversationView: View {
     private let onBack: () -> Void
     @State private var model: ConversationModel
     @State private var selectedTopic: String?
+    @State private var presentations: [TimelinePresentation]
     @State private var viewportTop: CGFloat = 0
+    @State private var viewportBottom: CGFloat = 0
+    @State private var containerBottom: CGFloat = 0
     @State private var stickyTopicTop: CGFloat = 0
-    @State private var position = ScrollPosition()
-    @State private var scroll = ConversationScrollState()
+    @State private var position = ScrollPosition(id: TimelineID.bottom, anchor: .bottom)
+    @State private var geometryStore = TimelineGeometryStore()
+    @State private var stickyTopic: String?
+    @State private var isAtBottom = true
+    @State private var anchorBottomSpace: CGFloat = 0
+    @State private var transition: TimelineTransition?
+    @State private var transitionTask: Task<Void, Never>?
     @State private var isComposing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(model: ConversationModel, onBack: @escaping () -> Void = {}) {
         self.onBack = onBack
         _model = State(initialValue: model)
         _selectedTopic = State(initialValue: model.initialTopic)
+        _presentations = State(initialValue: Self.rows(model.messages, topic: model.initialTopic))
     }
 
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
                 MessageTimelineView(
-                    messages: model.messages, topic: selectedTopic,
-                    geometry: timelineGeometry(size: geometry.size),
-                    anchorMessageID: scroll.navigationAnchorID ?? scroll.centerMessageID,
+                    presentations: presentations, width: geometry.size.width,
+                    bottomSpace: anchorBottomSpace,
                     currentUserID: model.currentUserID, baseURL: model.client.baseURL,
-                    onNavigate: switchMode, onPrepare: prepareLayout,
-                    onApply: applyLayout, onComplete: completeLayout
+                    geometry: geometryStore, onGeometryChanged: updateStickyTopic,
+                    onNavigate: switchMode
                 )
-                .offset(y: displayedOrigin)
-                .frame(height: max(geometry.size.height, scroll.contentExtent), alignment: .top)
+                .opacity(transition == nil ? 1 : 0)
+                .accessibilityHidden(transition != nil)
+                .allowsHitTesting(transition == nil)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { viewportTop = $0 }
+            .coordinateSpace(name: "conversationViewport")
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                viewportTop = $0.minY
+                viewportBottom = $0.maxY
+                geometryStore.bottomBleed = max(0, containerBottom - $0.maxY)
+                geometryStore.topBleed = max(0, $0.minY)
+                geometryStore.viewportHeight = $0.height
+            }
             .scrollPosition($position)
-            .scrollDisabled(scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .alignment)
+            .defaultScrollAnchor(anchorBottomSpace > 0 ? nil : .bottom, for: .sizeChanges)
+            .transaction { transaction in
+                if transition != nil {
+                    transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+                }
+            }
             .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
-//            .contentShape(Rectangle())
-            .gesture(TapGesture().onEnded { isComposing = false })
-            .onScrollGeometryChange(for: TimelineScrollGeometry.self) { value in
-                TimelineScrollGeometry(
-                    offset: value.contentOffset.y, size: value.containerSize,
-                    contentHeight: value.contentSize.height, insets: value.contentInsets
+            .onScrollPhaseChange { _, phase in
+                if phase == .tracking || phase == .interacting {
+                    cancelTransition()
+                }
+            }
+            .simultaneousGesture(TapGesture().onEnded { isComposing = false })
+            .onScrollGeometryChange(for: TimelineScrollMetrics.self) { value in
+                // containerSize is the usable viewport, excluding the safe-area insets.
+                // Express its bottom limit in contentOffset coordinates (whose top is -topInset).
+                let maximumOffset = ConversationScrollState.maximumOffset(
+                    contentHeight: value.contentSize.height,
+                    viewportHeight: value.containerSize.height,
+                    topInset: value.contentInsets.top
+                )
+                return TimelineScrollMetrics(
+                    offset: value.contentOffset.y, topInset: value.contentInsets.top,
+                    maximumOffset: maximumOffset,
+                    height: value.containerSize.height,
+                    contentHeight: value.contentSize.height,
+                    bottomInset: value.contentInsets.bottom,
+                    visibleBottom: value.visibleRect.maxY,
+                    atBottom: value.contentOffset.y >= maximumOffset - 2
                 )
             } action: { _, value in
-                scroll.viewport.contentOffset = value.offset
-                scroll.viewport.size = value.size
-                scroll.viewport.insets = value.insets
-                advanceSettlement(value)
-                updateCenter()
+                trace("geometry offset=\(value.offset) max=\(value.maximumOffset) inset=\(value.topInset) bottomInset=\(value.bottomInset) height=\(value.height) content=\(value.contentHeight) visibleBottom=\(value.visibleBottom) transition=\(transition != nil) progress=\(transition?.progress ?? -1)")
+                geometryStore.offset = value.offset
+                geometryStore.topInset = value.topInset
+                geometryStore.maximumOffset = value.maximumOffset
+                geometryStore.viewportHeight = value.height
+                let atMessageBottom = value.atBottom && anchorBottomSpace < 0.5
+                if transition == nil, isAtBottom != atMessageBottom { isAtBottom = atMessageBottom }
+                updateStickyTopic()
             }
+            .overlay(alignment: .topLeading) {
+                if let transition {
+                    TimelineTransitionOverlay(
+                        progress: transition.progress, rows: transition.rows,
+                        currentUserID: model.currentUserID, baseURL: model.client.baseURL,
+                        topBleed: max(0, viewportTop), bottomBleed: max(0, containerBottom - viewportBottom)
+                    )
+                }
+            }
+            .onChange(of: geometry.size) { _, _ in cancelTransition() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposerView(
                 suggestedTopic: composerTopic,
-                isExternallyFocused: $isComposing,
-                onSend: sendMessage
+                isExternallyFocused: $isComposing, onSend: sendMessage
             )
         }
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: -20) {
             ConversationNavigationBar(
-                channel: model.channel.name,
-                selectedTopic: selectedTopic,
-                feedTopic: scroll.composerTopic(messages: model.messages, selectedTopic: selectedTopic, stickyOffset: stickyOffset),
-                navigationDisabled: scroll.isTransitioning || scroll.navigationAnchorID != nil || scroll.settlement != nil,
+                channel: model.channel.name, selectedTopic: selectedTopic,
+                feedTopic: composerTopic, navigationDisabled: transition != nil,
                 onToggle: {
-                    let topic = selectedTopic == nil
-                        ? scroll.composerTopic(messages: model.messages, selectedTopic: selectedTopic, stickyOffset: stickyOffset)
-                        : nil
-                    updateCenter()
-                    /// TODO: switch to topMessageID? because we are choosing topic based on top
-                    switchMode(to: topic, fixedMessageID: scroll.centerMessageID)
+                    switchMode(to: selectedTopic == nil ? composerTopic : nil,
+                               fixedMessageID: scrollSnapshot.centerMessageID)
                 },
-                onStickyPosition: { stickyTopicTop = $0 },
-                onBack: onBack
+                onStickyPosition: { stickyTopicTop = $0 }, onBack: onBack
             )
         }
-
+        .onChange(of: model.messages) { _, messages in
+            guard transition == nil else { return }
+            updateMessages(messages)
+        }
+        .onChange(of: dynamicTypeSize) { _, _ in cancelTransition() }
         .onAppear { model.startPolling() }
         .onDisappear {
+            transitionTask?.cancel()
+            transitionTask = nil
+            transition = nil
             model.stopPolling()
-            scroll.isTransitioning = false
         }
         .background(Color(.systemBackground))
+        // Measure the full container edge, including the home-indicator safe area,
+        // rather than estimating coverage from the composer height.
+        .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .global).maxY + $0.safeAreaInsets.bottom
+        } action: {
+            containerBottom = $0
+            geometryStore.bottomBleed = max(0, $0 - viewportBottom)
+        }
     }
 
-    // Row topic labels start 12 points below the row origin.
-    private var stickyOffset: CGFloat { stickyTopicTop - viewportTop - 12 }
-
-    private var displayedOrigin: CGFloat { scroll.displayedOrigin }
-
-    private func timelineGeometry(size: CGSize) -> TimelineViewport {
-        var result = scroll.viewport
-        result.size = size
-        result.isSettling = scroll.settlement != nil
+    private var scrollSnapshot: ConversationScrollState {
+        var result = ConversationScrollState()
+        result.frames = geometryStore.rows
+        result.viewportHeight = geometryStore.viewportHeight
+        result.isAtBottom = isAtBottom
         return result
     }
 
     private var composerTopic: String {
-        scroll.composerTopic(messages: model.messages, selectedTopic: selectedTopic, stickyOffset: stickyOffset)
+        scrollSnapshot.composerTopic(
+            messages: model.messages, selectedTopic: selectedTopic, stickyTopic: stickyTopic
+        )
     }
 
-    private func screenY(_ frame: CGRect) -> CGFloat { scroll.screenY(frame) }
-
-    private func updateCenter() {
-        guard !scroll.isTransitioning, scroll.settlement == nil else { return }
-        let center = scroll.viewport.size.height / 2
-        scroll.centerMessageID = scroll.layout.bubbles.min {
-            abs(screenY($0.value) - center) < abs(screenY($1.value) - center)
-        }?.key
+    private func updateStickyTopic() {
+        guard transition == nil else { return }
+        let next = scrollSnapshot.topicAtTop(
+            presentations: presentations, stickyOffset: stickyTopicTop - viewportTop
+        )
+        if stickyTopic != next { stickyTopic = next }
     }
 
-    private var firstVisibleMessageID: TimelineID? {
-        scroll.layout.bubbles.filter {
-            screenY($0.value) + $0.value.height / 2 >= 0
-                && screenY($0.value) - $0.value.height / 2 <= scroll.viewport.size.height
-        }.min {
-            $0.value.minY < $1.value.minY
-        }?.key
+    private static func rows(_ messages: [Message], topic: String?) -> [TimelinePresentation] {
+        var records = TimelineRecords()
+        records.merge(TimelineSnapshot(messages: messages, topic: topic))
+        return records.presentations(topic: topic).values.sorted {
+            ($0.row.message.timestamp, $0.row.message.id) < ($1.row.message.timestamp, $1.row.message.id)
+        }
+    }
+
+    private func updateMessages(_ messages: [Message], followBottom: Bool = true) {
+        let followsBottom = followBottom && isAtBottom
+        presentations = Self.rows(messages, topic: selectedTopic)
+        if followsBottom {
+            anchorBottomSpace = 0
+            position.scrollTo(id: TimelineID.bottom, anchor: .bottom)
+        }
     }
 
     private func switchMode(to topic: String?, fixedMessageID: TimelineID?) {
-        guard !scroll.isTransitioning, scroll.navigationAnchorID == nil,
-              scroll.settlement == nil, topic != selectedTopic else { return }
-        // The tapped control chooses its adjacent message. Keep that request separate
-        // from center tracking so geometry updates cannot replace it before measurement.
-        scroll.navigationAnchorID = fixedMessageID ?? firstVisibleMessageID
-        selectedTopic = topic
-    }
-
-    private func prepareLayout(_ change: TimelineLayoutChange) {
-        scroll.isTransitioning = true
-        // Keep the old scroll bounds until both layout and translation have finished.
-        scroll.contentExtent = max(scroll.contentExtent, change.next.height + max(0, scroll.timelineOrigin),
-                            scroll.viewport.contentOffset + scroll.viewport.insets.top + scroll.viewport.size.height)
-    }
-
-    private func applyLayout(_ change: TimelineLayoutChange) {
-        scroll.timelineOrigin = scroll.destinationOrigin(
-            for: change.next,
-            proposed: scroll.timelineOrigin + change.anchorDisplacement,
-            initial: !scroll.hasPositionedInitially
-        )
-        if !change.next.bubbles.isEmpty && scroll.viewport.size.height > 0 {
-            scroll.hasPositionedInitially = true
+        guard transition == nil, topic != selectedTopic else { return }
+        let messages = model.messages
+        let next = Self.rows(messages, topic: topic)
+        let source = geometryStore.snapshot(presentations)
+        let requested = fixedMessageID ?? scrollSnapshot.centerMessageID
+        // Prefer a bubble that survives the mode switch, nearest the requested bubble.
+        let oldY = requested.flatMap { source[$0]?.bubbleTop } ?? geometryStore.viewportHeight / 2
+        let surviving = next.filter { !$0.row.isSummary && source[$0.row.id] != nil }
+        let anchorID = surviving.first { $0.row.id == requested }?.row.id
+            ?? surviving.min {
+                abs((source[$0.row.id]?.bubbleTop ?? 0) - oldY)
+                    < abs((source[$1.row.id]?.bubbleTop ?? 0) - oldY)
+            }?.row.id
+        let destinationID = anchorID ?? next.first {
+            $0.row.id == requested || $0.row.summarizedMessages.contains { .message($0.id) == requested }
+        }?.row.id ?? next.first?.row.id
+        let anchorY = anchorID.flatMap { source[$0]?.bubbleTop } ?? oldY
+        trace("BEGIN anchor=\(String(describing: destinationID)) y=\(anchorY) offset=\(geometryStore.offset)")
+        let state = TimelineTransition(source: source)
+        withoutAnimation {
+            transition = state
+            selectedTopic = topic
+            presentations = next
+            anchorBottomSpace = 0
+            if let destinationID { position.scrollTo(id: destinationID, anchor: .center) }
         }
-        scroll.layout = change.next
-        if let anchor = change.anchor { scroll.centerMessageID = anchor }
+        transitionTask = Task { @MainActor in
+            defer {
+                if transition?.id == state.id {
+                    trace("REVEAL offset=\(geometryStore.offset) max=\(geometryStore.maximumOffset) footer=\(anchorBottomSpace)")
+                    withoutAnimation {
+                        // Pixel positioning is only for preparing the destination. Release
+                        // that request before native lazy-layout adjustments resume.
+                        position.isPositionedByUser = true
+                        transition = nil
+                    }
+                    transitionTask = nil
+                    isAtBottom = anchorBottomSpace < 0.5 && geometryStore.offset >= geometryStore.maximumOffset - 2
+                    updateStickyTopic()
+                    if model.messages != messages { updateMessages(model.messages, followBottom: false) }
+                }
+            }
+            do {
+                // Prepare native bounds before freezing the overlay's destination.
+                if let destinationID {
+                    guard try await settleAnchor(destinationID, at: anchorY, transitionID: state.id) else { return }
+                }
+                try Task.checkCancellation()
+                guard transition?.id == state.id else { return }
+                let destination = geometryStore.snapshot(next)
+                guard !destination.isEmpty else { return }
+                withoutAnimation { transition?.destination = destination }
+                // Give the overlay a source frame before changing its one progress value.
+                try await Task.sleep(for: .milliseconds(16))
+                guard transition?.id == state.id else { return }
+                if !reduceMotion {
+                    withAnimation(.easeInOut(duration: 0.3)) { transition?.progress = 1 }
+                    try await Task.sleep(for: .milliseconds(320))
+                }
+                // Lazy estimates may change while the overlay is animating. Match the
+                // exact destination we displayed before handing pixels back to native rows.
+                if let destinationID {
+                    _ = try await settleAnchor(destinationID, at: anchorY, transitionID: state.id)
+                }
+            } catch {
+                // Dragging, resizing, disappearing and cancellation all reveal native content.
+            }
+        }
     }
 
-    private func completeLayout() {
+    private func settleAnchor(
+        _ id: TimelineID, at screenY: CGFloat, transitionID: UUID
+    ) async throws -> Bool {
+        var previousFrame: CGRect?
+        var previousMaximum: CGFloat?
+        var stableSamples = 0
+        var awaitingFooter: CGFloat?
+        // Bounded and cancellable; a drag never waits for layout or completion.
+        for _ in 0..<32 {
+            try await Task.sleep(for: .milliseconds(16))
+            guard transition?.id == transitionID else { throw CancellationError() }
+            if let requested = awaitingFooter {
+                guard abs(geometryStore.appliedBottomSpace - requested) < 0.5 else { continue }
+                awaitingFooter = nil
+                // Content bounds arrive in a separate geometry callback.
+                continue
+            }
+            guard let row = geometryStore.rows[id] else { continue }
+            let bubble = geometryStore.bubbles[id] ?? row
+            let target = max(-geometryStore.topInset, geometryStore.offset + bubble.minY - screenY)
+            trace("SETTLE bubble=\(bubble.minY) want=\(screenY) offset=\(geometryStore.offset) target=\(target) max=\(geometryStore.maximumOffset)")
+            let extraSpace = target - geometryStore.maximumOffset
+            if extraSpace > 0.5 {
+                stableSamples = 0
+                withoutAnimation { anchorBottomSpace += extraSpace }
+                awaitingFooter = anchorBottomSpace
+                continue
+            }
+            if abs(target - geometryStore.offset) > 0.5 {
+                stableSamples = 0
+                withoutAnimation { position.scrollTo(y: target + geometryStore.topInset) }
+            } else if let previousFrame, let previousMaximum,
+                      abs(previousFrame.minY - bubble.minY) < 0.5,
+                      abs(previousFrame.height - bubble.height) < 0.5,
+                      abs(previousMaximum - geometryStore.maximumOffset) < 0.5 {
+                stableSamples += 1
+                if stableSamples >= 3 { return true }
+            } else {
+                stableSamples = 0
+            }
+            previousFrame = bubble
+            previousMaximum = geometryStore.maximumOffset
+        }
+        trace("SETTLE timed out before reaching the requested anchor")
+        return false
+    }
+
+    private func cancelTransition() {
+        guard transition != nil else { return }
+        transitionTask?.cancel()
+        transitionTask = nil
+        withoutAnimation { transition = nil }
+        isAtBottom = anchorBottomSpace < 0.5 && geometryStore.offset >= geometryStore.maximumOffset - 2
+        updateMessages(model.messages, followBottom: false)
+        updateStickyTopic()
+    }
+
+    private func withoutAnimation(_ action: () -> Void) {
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
-        transaction.scrollContentOffsetAdjustmentBehavior = .disabled
-        withTransaction(transaction) {
-            // Rebase the already-animated position into native scroll coordinates.
-            // The compensation keeps pixels stationary while SwiftUI applies the offset.
-            let origin = scroll.restingOrigin
-            let offset = max(-scroll.viewport.insets.top,
-                             scroll.viewport.contentOffset + origin - scroll.timelineOrigin)
-            if abs(origin - scroll.timelineOrigin) > 0.5 {
-                beginSettlement(offset: offset, origin: origin, preservesPosition: true)
-            } else {
-                scroll.contentExtent = max(scroll.viewport.size.height - scroll.viewport.insets.top - scroll.viewport.insets.bottom,
-                                           origin + scroll.layout.height)
-            }
-            scroll.isTransitioning = false
-            scroll.navigationAnchorID = nil
-        }
+        withTransaction(transaction, action)
     }
 
-    private func beginSettlement(offset: CGFloat, origin: CGFloat, preservesPosition: Bool) {
-        scroll.contentExtent = max(origin + scroll.layout.height, offset + scroll.viewport.insets.top + scroll.viewport.size.height)
-        scroll.settlement = TimelineScrollSettlement(
-            offset: offset, origin: origin,
-            screenOrigin: scroll.timelineOrigin - scroll.viewport.contentOffset,
-            preservesPosition: preservesPosition
-        )
-        // ScrollPosition points include the top content inset; ScrollGeometry offsets do not.
-        Task { @MainActor in
-            await Task.yield()
-            guard let settlement = scroll.settlement else { return }
-            if abs(scroll.viewport.contentOffset - settlement.offset) < 0.5 {
-                finishSettlement()
-            } else {
-                position.scrollTo(y: settlement.offset + scroll.viewport.insets.top)
-            }
+    private func trace(_ message: String) {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["XZ_TIMELINE_TRACE"] == "1" {
+            print("[Timeline] \(message)")
         }
-    }
-
-    private func advanceSettlement(_ metrics: TimelineScrollGeometry) {
-        guard let settlement = scroll.settlement else { return }
-        if abs(metrics.offset - settlement.offset) < 0.5 {
-            finishSettlement()
-        } else if metrics.contentHeight - metrics.size.height - metrics.insets.top >= settlement.offset - 0.5 {
-            position.scrollTo(y: settlement.offset + scroll.viewport.insets.top)
-        }
-    }
-
-    private func finishSettlement() {
-        guard let settlement = scroll.settlement else { return }
-        // Releasing temporary bounds must not trigger a second native scroll adjustment.
-        withTransaction(\.scrollContentOffsetAdjustmentBehavior, .disabled) {
-            scroll.timelineOrigin = settlement.origin
-            scroll.settlement = nil
-            position.isPositionedByUser = true
-            scroll.contentExtent = max(scroll.viewport.size.height - scroll.viewport.insets.top - scroll.viewport.insets.bottom,
-                                       scroll.timelineOrigin + scroll.layout.height)
-        }
+        #endif
     }
 
     private func sendMessage(_ text: String, topic: String) {
@@ -216,7 +331,5 @@ struct ConversationView: View {
 }
 
 struct ConversationView_Previews: PreviewProvider {
-    static var previews: some View {
-        ConversationPreview.previews
-    }
+    static var previews: some View { ConversationPreview.previews }
 }

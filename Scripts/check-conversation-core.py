@@ -5,12 +5,13 @@ import shutil
 import subprocess
 import tempfile
 import os
+import sys
 
 root = Path(__file__).resolve().parents[1]
 sources = [
     "Models/Message.swift",
     "Features/Conversation/Timeline/TimelinePresentation.swift",
-    "Features/Conversation/Timeline/TimelineLayout.swift",
+    "Features/Conversation/Timeline/TimelineTransition.swift",
     "Features/Conversation/ConversationScrollState.swift",
     "Networking/ZulipAuthentication.swift",
     "Networking/AccountKeychain.swift",
@@ -29,7 +30,8 @@ with tempfile.TemporaryDirectory(prefix="xz-conversation-checks-") as directory:
     for source in sources:
         shutil.copy2(root / "XZ Chat" / source, package / "Sources/ConversationCore")
     shutil.copy2(root / "Tests/ConversationCoreTests.swift", package / "Tests/ConversationCoreTests")
-    shutil.copy2(root / "Tests/AuthenticationTests.swift", package / "Tests/ConversationCoreTests")
+    if "--timeline-only" not in sys.argv:
+        shutil.copy2(root / "Tests/AuthenticationTests.swift", package / "Tests/ConversationCoreTests")
     (package / "Package.swift").write_text('''// swift-tools-version: 6.2
 import PackageDescription
 let package = Package(

@@ -23,6 +23,8 @@ struct ChannelConversationView: View {
                 ProgressView()
             }
         }
+        // Keep navigation insets consistent while loading and after the feed appears.
+//        .toolbar(.hidden, for: .navigationBar)
         .background { ConversationBackGesture() }
         .task { if model == nil { await load() } }
     }
