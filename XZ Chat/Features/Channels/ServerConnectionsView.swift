@@ -23,7 +23,6 @@ struct ServerConnectionsView: View {
                 Section {
                     Picker("Connection", selection: $selection) {
                         Text("Demo").tag(ConnectionMode.mock)
-                        // Text("API key").tag(ConnectionMode.configured)
                         Text("Password").tag(ConnectionMode.password)
                     }
                     .pickerStyle(.segmented)

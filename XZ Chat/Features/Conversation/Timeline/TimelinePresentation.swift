@@ -45,44 +45,22 @@ func timelineRows(messages: [Message], topic: String?) -> [TimelineRow] {
     return rows
 }
 
-struct TimelineSnapshot: Equatable {
-    var messages: [Message]
-    var topic: String?
+struct TimelinePresentation {
+    let row: TimelineRow
+    let header: String?
+    let joinsPrevious: Bool
+    let joinsNext: Bool
+    let topSpacing: CGFloat
+    var navigationAnchorID: TimelineID? = nil
 }
 
-struct TimelineRecord: Identifiable {
-    var message: Message
-    var isActive = true
-    var id: TimelineID { .message(message.id) }
-}
-
-/// Retains identity across filtering; incoming membership remains authoritative.
-struct TimelineRecords {
-    var records: [TimelineRecord] = []
-
-    mutating func merge(_ snapshot: TimelineSnapshot) {
-        var byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
-        for id in Array(byID.keys) { byID[id]?.isActive = false }
-        for message in snapshot.messages {
-            let id = TimelineID.message(message.id)
-            if var existing = byID[id] {
-                existing.message = message
-                existing.isActive = true
-                byID[id] = existing
-            } else {
-                byID[id] = TimelineRecord(message: message)
-            }
-        }
-        records = byID.values.sorted {
-            ($0.message.timestamp, $0.message.id) < ($1.message.timestamp, $1.message.id)
-        }
-    }
-
-    func presentations(topic: String?) -> [TimelineID: TimelinePresentation] {
-        let rows = timelineRows(
-            messages: records.filter(\.isActive).map(\.message), topic: topic
-        )
-        var result: [TimelineID: TimelinePresentation] = [:]
+extension TimelinePresentation {
+    /// Each incoming array is authoritative. IDs survive mode changes without retained records.
+    static func make(messages: [Message], topic: String?) -> [TimelinePresentation] {
+        let unique = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let ordered = unique.values.sorted { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
+        let rows = timelineRows(messages: ordered, topic: topic)
+        var result: [TimelinePresentation] = []
         for (index, row) in rows.enumerated() {
             let previous = index > 0 ? rows[index - 1] : nil
             let next = index + 1 < rows.count ? rows[index + 1] : nil
@@ -92,7 +70,7 @@ struct TimelineRecords {
             let joinsNext = next?.isSummary == false
                 && next?.message.sender_id == row.message.sender_id
                 && next?.message.subject == row.message.subject
-            result[.message(row.message.id)] = TimelinePresentation(
+            result.append(TimelinePresentation(
                 row: row,
                 header: topic == nil && (previous == nil || previous?.message.subject != row.message.subject)
                     ? row.message.subject : nil,
@@ -101,17 +79,8 @@ struct TimelineRecords {
                 navigationAnchorID: row.isSummary
                     ? (next ?? previous).map { .message($0.message.id) }
                     : .message(row.message.id)
-            )
+            ))
         }
         return result
     }
-}
-
-struct TimelinePresentation {
-    let row: TimelineRow
-    let header: String?
-    let joinsPrevious: Bool
-    let joinsNext: Bool
-    let topSpacing: CGFloat
-    var navigationAnchorID: TimelineID? = nil
 }

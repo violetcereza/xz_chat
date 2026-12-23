@@ -8,10 +8,6 @@ struct TimelineRowView: View {
     let onNavigate: (String?, TimelineID?) -> Void
     var onBubbleFrame: ((CGRect) -> Void)? = nil
 
-    private var bubbleWidth: CGFloat { min(480, max(0, width - 72) * 0.95) }
-    private var message: Message { presentation.row.message }
-    private var outgoing: Bool { message.sender_id == currentUserID }
-
     var body: some View {
         VStack(spacing: 0) {
             if presentation.row.isSummary {
@@ -21,7 +17,10 @@ struct TimelineRowView: View {
                 )
                 .padding(.vertical, 15)
             } else {
-                expandedContent
+                ExpandedMessageRow(
+                    presentation: presentation, width: width, currentUserID: currentUserID,
+                    baseURL: baseURL, onNavigate: onNavigate, onBubbleFrame: onBubbleFrame
+                )
             }
         }
         .frame(width: width)
@@ -29,7 +28,21 @@ struct TimelineRowView: View {
         .clipped()
     }
 
-    private var expandedContent: some View {
+}
+
+private struct ExpandedMessageRow: View {
+    let presentation: TimelinePresentation
+    let width: CGFloat
+    let currentUserID: Int?
+    let baseURL: URL
+    let onNavigate: (String?, TimelineID?) -> Void
+    let onBubbleFrame: ((CGRect) -> Void)?
+
+    private var bubbleWidth: CGFloat { min(480, max(0, width - 72) * 0.95) }
+    private var message: Message { presentation.row.message }
+    private var outgoing: Bool { message.sender_id == currentUserID }
+
+    var body: some View {
         let item = presentation
         return VStack(alignment: .leading, spacing: 0) {
             if let header = item.header, !header.isEmpty {

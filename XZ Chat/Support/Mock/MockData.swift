@@ -2,7 +2,7 @@
 //  MockData.swift
 //  XZ Chat
 //
-//  Offline sample conversations, used when ZulipConfig.useMockData is true
+//  Offline sample conversations, used when the mock connection is selected
 //  (and by SwiftUI previews). Timestamps are generated relative to "now",
 //  and topics are interleaved by time so the channel feed looks realistic.
 //

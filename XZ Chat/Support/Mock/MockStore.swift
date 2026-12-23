@@ -2,7 +2,7 @@
 //  MockStore.swift
 //  XZ Chat
 //
-//  In-memory stand-in for the Zulip server when ZulipConfig.useMockData is on.
+//  In-memory stand-in for the Zulip server when the mock connection is selected.
 //  Main-actor isolation serializes polling and sending.
 //
 

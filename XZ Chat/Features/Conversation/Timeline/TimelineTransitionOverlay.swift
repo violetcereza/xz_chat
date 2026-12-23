@@ -7,8 +7,6 @@ struct TimelineTransitionOverlay: View {
     let rows: [TimelineTransitionRow]
     let currentUserID: Int?
     let baseURL: URL
-    let topBleed: CGFloat
-    let bottomBleed: CGFloat
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -30,8 +28,6 @@ struct TimelineTransitionOverlay: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // Keep viewport coordinates unchanged, but render behind both glass bars.
-//        .clipShape(TimelineOverlayClip(topBleed: topBleed, bottomBleed: bottomBleed))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

@@ -16,11 +16,6 @@ struct ConversationScrollState {
             .min { abs($0.value.midY - viewportHeight / 2) < abs($1.value.midY - viewportHeight / 2) }?.key
     }
 
-    func anchor(for id: TimelineID?) -> UnitPoint {
-        guard let id, let frame = frames[id], viewportHeight > frame.height else { return .center }
-        return UnitPoint(x: 0.5, y: min(1, max(0, frame.minY / (viewportHeight - frame.height))))
-    }
-
     func topicAtTop(presentations: [TimelinePresentation], stickyOffset: CGFloat) -> String? {
         let realized = presentations.filter { frames[$0.row.id] != nil }
         let crossed = realized.last { (frames[$0.row.id]?.minY ?? .infinity) + 12 <= stickyOffset }

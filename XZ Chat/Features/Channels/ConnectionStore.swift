@@ -110,8 +110,7 @@ final class ConnectionStore {
         currentUserID = mode == .mock ? MockData.currentUserID : account?.userID
         switch mode {
         case .mock:
-            client = ZulipClient(baseURL: ZulipConfig.serverURL, email: ZulipConfig.email,
-                                 apiKey: ZulipConfig.apiKey, useMock: true)
+            client = .mock(baseURL: ZulipConfig.serverURL)
         case .password:
             client = account.map {
                 ZulipClient(baseURL: $0.serverURL, email: $0.email, apiKey: $0.apiKey, useMock: false)

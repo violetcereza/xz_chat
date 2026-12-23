@@ -7,10 +7,15 @@ final class ZulipClient {
     private let authHeader: String
 
     init(baseURL: URL, email: String, apiKey: String,
-         useMock: Bool = ZulipConfig.useMockData) {
+         useMock: Bool) {
         self.baseURL = baseURL
         self.useMock = useMock
         self.authHeader = "Basic " + Data("\(email):\(apiKey)".utf8).base64EncodedString()
+    }
+
+    /// Offline clients need a base URL for rendering relative assets, but no credentials.
+    static func mock(baseURL: URL) -> ZulipClient {
+        ZulipClient(baseURL: baseURL, email: "", apiKey: "", useMock: true)
     }
 
     private func request(_ method: String, _ path: String,

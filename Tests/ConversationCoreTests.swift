@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import ConversationCore
 
-private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: String = "hello") -> Message {
+private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: String = "hello", timestamp: Int? = nil) -> Message {
     Message(id: id, sender_full_name: "Sender", sender_id: sender, content: text,
-            timestamp: id, subject: topic, avatar_url: nil)
+            timestamp: timestamp ?? id, subject: topic, avatar_url: nil)
 }
 
 @Test func summariesCombineTopicsAndPreserveBoundaries() {
@@ -19,33 +19,35 @@ private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: Stri
     #expect(timelineRows(messages: [], topic: "a").isEmpty)
 }
 
-@Test func reconciliationRetainsIdentityAndRefreshesContent() {
-    var records = TimelineRecords()
-    records.merge(.init(messages: [message(2), message(1)], topic: nil))
-    records.merge(.init(messages: [message(2, text: "edited"), message(3)], topic: "a"))
-    #expect(records.records.map(\.id) == [.message(1), .message(2), .message(3)])
-    #expect(records.records[0].isActive == false)
-    #expect(records.records[1].message.content == "edited")
-    #expect(records.presentations(topic: nil)[.message(1)] == nil)
+@Test func presentationFactoryUsesLatestMembershipAndStableIDs() {
+    let original = TimelinePresentation.make(messages: [message(2), message(1)], topic: nil)
+    #expect(original.map(\.row.id) == [.message(1), .message(2)])
+    let refreshed = TimelinePresentation.make(
+        messages: [message(3), message(2), message(2, text: "edited")], topic: nil
+    )
+    #expect(refreshed.map(\.row.id) == [.message(2), .message(3)])
+    #expect(refreshed[0].row.message.content == "edited")
+    #expect(refreshed[0].row.id == original[1].row.id)
+    let topic = TimelinePresentation.make(messages: [message(2), message(3, topic: "b")], topic: "a")
+    #expect(topic.map(\.row.id) == [.message(2), .summary(3)])
+    #expect(TimelinePresentation.make(messages: [], topic: nil).isEmpty)
 }
 
 @Test func joiningAndNavigationAnchors() {
-    var records = TimelineRecords()
-    records.merge(.init(messages: [message(1), message(2), message(3, topic: "b"),
-                                   message(4), message(5, topic: "c")], topic: nil))
-    let feed = records.presentations(topic: nil)
-    #expect(feed[.message(1)]?.joinsNext == true)
-    #expect(feed[.message(2)]?.joinsPrevious == true)
-    #expect(feed[.message(2)]?.joinsNext == false)
-    #expect(feed[.message(3)]?.header == "b")
-    #expect(feed[.message(3)]?.navigationAnchorID == .message(3))
-    let topic = records.presentations(topic: "a")
-    #expect(topic[.message(3)]?.navigationAnchorID == .message(4))
-    #expect(topic[.message(5)]?.navigationAnchorID == .message(4))
-    #expect(topic[.message(4)]?.joinsPrevious == false)
+    let messages = [message(1), message(2), message(3, topic: "b"), message(4), message(5, topic: "c")]
+    let feed = TimelinePresentation.make(messages: messages, topic: nil)
+    #expect(feed[0].joinsNext)
+    #expect(feed[1].joinsPrevious)
+    #expect(!feed[1].joinsNext)
+    #expect(feed[2].header == "b")
+    #expect(feed[2].navigationAnchorID == .message(3))
+    let topic = TimelinePresentation.make(messages: messages, topic: "a")
+    #expect(topic[2].navigationAnchorID == .message(4))
+    #expect(topic[4].navigationAnchorID == .message(4))
+    #expect(!topic[3].joinsPrevious)
 }
 
-@Test func viewportAnchorAndCenterIgnoreOffscreenRows() {
+@Test func viewportCenterIgnoresOffscreenRows() {
     var scroll = ConversationScrollState()
     scroll.viewportHeight = 600
     scroll.frames = [
@@ -54,9 +56,6 @@ private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: Stri
         .message(3): CGRect(x: 0, y: 700, width: 320, height: 100)
     ]
     #expect(scroll.centerMessageID == .message(2))
-    #expect(scroll.anchor(for: .message(2)).y == 0.5)
-    #expect(scroll.anchor(for: .message(1)).y == 0)
-    #expect(scroll.anchor(for: .message(3)).y == 1)
 }
 
 @Test func composerUsesStickyTopicExceptAtBottom() {
@@ -71,9 +70,7 @@ private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: Stri
 }
 
 @Test func stickyTopicCrossesCapsuleInBothDirections() {
-    var records = TimelineRecords()
-    records.merge(.init(messages: [message(1), message(2, topic: "b")], topic: nil))
-    let rows = records.presentations(topic: nil).values.sorted { $0.row.message.id < $1.row.message.id }
+    let rows = TimelinePresentation.make(messages: [message(1), message(2, topic: "b")], topic: nil)
     var scroll = ConversationScrollState()
     scroll.frames = [.message(1): CGRect(x: 0, y: -100, width: 320, height: 100),
                      .message(2): CGRect(x: 0, y: 20, width: 320, height: 100)]
@@ -133,4 +130,30 @@ private func message(_ id: Int, topic: String = "a", sender: Int = 1, text: Stri
     #expect(ConversationScrollState.maximumOffset(
         contentHeight: 200, viewportHeight: 650, topInset: 130
     ) == -130)
+}
+
+@Test func snapshotsCoverGlassBarsButExcludeDistantRows() {
+    let geometry = TimelineGeometryStore()
+    geometry.scroll = TimelineScrollMetrics(offset: 100, topInset: 130, maximumOffset: 1000, height: 650)
+    geometry.viewportFrame = CGRect(x: 0, y: 130, width: 402, height: 650)
+    geometry.containerBottom = 874
+    let presentations = TimelinePresentation.make(messages: (1...5).map { message($0) }, topic: nil)
+    geometry.rows = [
+        .message(1): CGRect(x: 0, y: -120, width: 402, height: 40),
+        .message(2): CGRect(x: 0, y: 680, width: 402, height: 40),
+        .message(3): CGRect(x: 0, y: -400, width: 402, height: 40),
+        .message(4): CGRect(x: 0, y: 950, width: 402, height: 40)
+    ]
+    geometry.bubbles[.message(1)] = CGRect(x: 16, y: -100, width: 300, height: 20)
+    let snapshots = geometry.snapshot(presentations)
+    #expect(Set(snapshots.keys) == [.message(1), .message(2)])
+    #expect(snapshots[.message(1)]?.bubbleTop == -100)
+    #expect(snapshots[.message(2)]?.bubbleTop == 680)
+}
+
+@Test func presentationOrderingUsesTimestampThenID() {
+    let presentations = TimelinePresentation.make(messages: [
+        message(3, timestamp: 10), message(1, timestamp: 20), message(2, timestamp: 10)
+    ], topic: nil)
+    #expect(presentations.map(\.row.id) == [.message(2), .message(3), .message(1)])
 }

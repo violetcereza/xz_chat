@@ -34,26 +34,7 @@ struct MessageTimelineView: View {
             // A concrete target avoids relying on the lazy stack's estimated extent.
             Color.clear
                 .frame(height: 8 + bottomSpace)
-                #if DEBUG
-                // Temporary visualization; overlays leave the scroll target's size unchanged.
-                .overlay {
-                    Color.orange.opacity(0.3)
-                        .overlay(alignment: .top) {
-                            Rectangle().fill(.orange).frame(height: 1)
-                        }
-                        .overlay(alignment: .topLeading) {
-                            if bottomSpace > 24 {
-                                Text("Anchor spacer: \(Int(bottomSpace.rounded())) pt + 8 pt")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.black)
-                                    .padding(4)
-                            }
-                        }
-                        .clipped()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                #endif
+                .overlay { TimelineSpacerDebugView(bottomSpace: bottomSpace) }
                 .id(TimelineID.bottom)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                     geometry.appliedBottomSpace = max(0, $0 - 8)
@@ -65,4 +46,31 @@ struct MessageTimelineView: View {
 
 struct TimelineViewPreview: PreviewProvider {
     static var previews: some View { ConversationPreview.previews }
+}
+
+/// Diagnostic decoration cannot affect the measured scroll extent.
+private struct TimelineSpacerDebugView: View {
+    let bottomSpace: CGFloat
+
+    var body: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["XZ_TIMELINE_DEBUG_SPACER"] == "1" {
+            Color.orange.opacity(0.3)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(.orange).frame(height: 1)
+                }
+                .overlay(alignment: .topLeading) {
+                    if bottomSpace > 24 {
+                        Text("Anchor spacer: \(Int(bottomSpace.rounded())) pt + 8 pt")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.black)
+                            .padding(4)
+                    }
+                }
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        #endif
+    }
 }

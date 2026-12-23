@@ -5,10 +5,6 @@ struct ConversationView: View {
     @State private var model: ConversationModel
     @State private var selectedTopic: String?
     @State private var presentations: [TimelinePresentation]
-    @State private var viewportTop: CGFloat = 0
-    @State private var viewportBottom: CGFloat = 0
-    @State private var containerBottom: CGFloat = 0
-    @State private var stickyTopicTop: CGFloat = 0
     @State private var position = ScrollPosition(id: TimelineID.bottom, anchor: .bottom)
     @State private var geometryStore = TimelineGeometryStore()
     @State private var stickyTopic: String?
@@ -16,7 +12,7 @@ struct ConversationView: View {
     @State private var anchorBottomSpace: CGFloat = 0
     @State private var transition: TimelineTransition?
     @State private var transitionTask: Task<Void, Never>?
-    @State private var isComposing = false
+    @FocusState private var isComposing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -24,7 +20,7 @@ struct ConversationView: View {
         self.onBack = onBack
         _model = State(initialValue: model)
         _selectedTopic = State(initialValue: model.initialTopic)
-        _presentations = State(initialValue: Self.rows(model.messages, topic: model.initialTopic))
+        _presentations = State(initialValue: TimelinePresentation.make(messages: model.messages, topic: model.initialTopic))
     }
 
     var body: some View {
@@ -43,11 +39,8 @@ struct ConversationView: View {
             }
             .coordinateSpace(name: "conversationViewport")
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                viewportTop = $0.minY
-                viewportBottom = $0.maxY
-                geometryStore.bottomBleed = max(0, containerBottom - $0.maxY)
-                geometryStore.topBleed = max(0, $0.minY)
-                geometryStore.viewportHeight = $0.height
+                geometryStore.viewportFrame = $0
+                updateStickyTopic()
             }
             .scrollPosition($position)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -76,18 +69,11 @@ struct ConversationView: View {
                 return TimelineScrollMetrics(
                     offset: value.contentOffset.y, topInset: value.contentInsets.top,
                     maximumOffset: maximumOffset,
-                    height: value.containerSize.height,
-                    contentHeight: value.contentSize.height,
-                    bottomInset: value.contentInsets.bottom,
-                    visibleBottom: value.visibleRect.maxY,
-                    atBottom: value.contentOffset.y >= maximumOffset - 2
+                    height: value.containerSize.height
                 )
             } action: { _, value in
-                trace("geometry offset=\(value.offset) max=\(value.maximumOffset) inset=\(value.topInset) bottomInset=\(value.bottomInset) height=\(value.height) content=\(value.contentHeight) visibleBottom=\(value.visibleBottom) transition=\(transition != nil) progress=\(transition?.progress ?? -1)")
-                geometryStore.offset = value.offset
-                geometryStore.topInset = value.topInset
-                geometryStore.maximumOffset = value.maximumOffset
-                geometryStore.viewportHeight = value.height
+                trace("geometry offset=\(value.offset) max=\(value.maximumOffset) inset=\(value.topInset) transition=\(transition != nil)")
+                geometryStore.scroll = value
                 let atMessageBottom = value.atBottom && anchorBottomSpace < 0.5
                 if transition == nil, isAtBottom != atMessageBottom { isAtBottom = atMessageBottom }
                 updateStickyTopic()
@@ -96,8 +82,7 @@ struct ConversationView: View {
                 if let transition {
                     TimelineTransitionOverlay(
                         progress: transition.progress, rows: transition.rows,
-                        currentUserID: model.currentUserID, baseURL: model.client.baseURL,
-                        topBleed: max(0, viewportTop), bottomBleed: max(0, containerBottom - viewportBottom)
+                        currentUserID: model.currentUserID, baseURL: model.client.baseURL
                     )
                 }
             }
@@ -105,8 +90,8 @@ struct ConversationView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposerView(
-                suggestedTopic: composerTopic,
-                isExternallyFocused: $isComposing, onSend: sendMessage
+                isMessageFocused: $isComposing,
+                suggestedTopic: composerTopic, onSend: sendMessage
             )
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -118,7 +103,10 @@ struct ConversationView: View {
                     switchMode(to: selectedTopic == nil ? composerTopic : nil,
                                fixedMessageID: scrollSnapshot.centerMessageID)
                 },
-                onStickyPosition: { stickyTopicTop = $0 }, onBack: onBack
+                onStickyPosition: {
+                    geometryStore.stickyTopicTop = $0
+                    updateStickyTopic()
+                }, onBack: onBack
             )
         }
         .onChange(of: model.messages) { _, messages in
@@ -139,15 +127,14 @@ struct ConversationView: View {
         .onGeometryChange(for: CGFloat.self) {
             $0.frame(in: .global).maxY + $0.safeAreaInsets.bottom
         } action: {
-            containerBottom = $0
-            geometryStore.bottomBleed = max(0, $0 - viewportBottom)
+            geometryStore.containerBottom = $0
         }
     }
 
     private var scrollSnapshot: ConversationScrollState {
         var result = ConversationScrollState()
         result.frames = geometryStore.rows
-        result.viewportHeight = geometryStore.viewportHeight
+        result.viewportHeight = geometryStore.scroll.height
         result.isAtBottom = isAtBottom
         return result
     }
@@ -161,22 +148,14 @@ struct ConversationView: View {
     private func updateStickyTopic() {
         guard transition == nil else { return }
         let next = scrollSnapshot.topicAtTop(
-            presentations: presentations, stickyOffset: stickyTopicTop - viewportTop
+            presentations: presentations, stickyOffset: geometryStore.stickyTopicTop - geometryStore.viewportFrame.minY
         )
         if stickyTopic != next { stickyTopic = next }
     }
 
-    private static func rows(_ messages: [Message], topic: String?) -> [TimelinePresentation] {
-        var records = TimelineRecords()
-        records.merge(TimelineSnapshot(messages: messages, topic: topic))
-        return records.presentations(topic: topic).values.sorted {
-            ($0.row.message.timestamp, $0.row.message.id) < ($1.row.message.timestamp, $1.row.message.id)
-        }
-    }
-
     private func updateMessages(_ messages: [Message], followBottom: Bool = true) {
         let followsBottom = followBottom && isAtBottom
-        presentations = Self.rows(messages, topic: selectedTopic)
+        presentations = TimelinePresentation.make(messages: messages, topic: selectedTopic)
         if followsBottom {
             anchorBottomSpace = 0
             position.scrollTo(id: TimelineID.bottom, anchor: .bottom)
@@ -186,11 +165,11 @@ struct ConversationView: View {
     private func switchMode(to topic: String?, fixedMessageID: TimelineID?) {
         guard transition == nil, topic != selectedTopic else { return }
         let messages = model.messages
-        let next = Self.rows(messages, topic: topic)
+        let next = TimelinePresentation.make(messages: messages, topic: topic)
         let source = geometryStore.snapshot(presentations)
         let requested = fixedMessageID ?? scrollSnapshot.centerMessageID
         // Prefer a bubble that survives the mode switch, nearest the requested bubble.
-        let oldY = requested.flatMap { source[$0]?.bubbleTop } ?? geometryStore.viewportHeight / 2
+        let oldY = requested.flatMap { source[$0]?.bubbleTop } ?? geometryStore.scroll.height / 2
         let surviving = next.filter { !$0.row.isSummary && source[$0.row.id] != nil }
         let anchorID = surviving.first { $0.row.id == requested }?.row.id
             ?? surviving.min {
@@ -201,7 +180,7 @@ struct ConversationView: View {
             $0.row.id == requested || $0.row.summarizedMessages.contains { .message($0.id) == requested }
         }?.row.id ?? next.first?.row.id
         let anchorY = anchorID.flatMap { source[$0]?.bubbleTop } ?? oldY
-        trace("BEGIN anchor=\(String(describing: destinationID)) y=\(anchorY) offset=\(geometryStore.offset)")
+        trace("BEGIN anchor=\(String(describing: destinationID)) y=\(anchorY) offset=\(geometryStore.scroll.offset)")
         let state = TimelineTransition(source: source)
         withoutAnimation {
             transition = state
@@ -213,7 +192,7 @@ struct ConversationView: View {
         transitionTask = Task { @MainActor in
             defer {
                 if transition?.id == state.id {
-                    trace("REVEAL offset=\(geometryStore.offset) max=\(geometryStore.maximumOffset) footer=\(anchorBottomSpace)")
+                    trace("REVEAL offset=\(geometryStore.scroll.offset) max=\(geometryStore.scroll.maximumOffset) footer=\(anchorBottomSpace)")
                     withoutAnimation {
                         // Pixel positioning is only for preparing the destination. Release
                         // that request before native lazy-layout adjustments resume.
@@ -221,7 +200,7 @@ struct ConversationView: View {
                         transition = nil
                     }
                     transitionTask = nil
-                    isAtBottom = anchorBottomSpace < 0.5 && geometryStore.offset >= geometryStore.maximumOffset - 2
+                    isAtBottom = anchorBottomSpace < 0.5 && geometryStore.scroll.offset >= geometryStore.scroll.maximumOffset - 2
                     updateStickyTopic()
                     if model.messages != messages { updateMessages(model.messages, followBottom: false) }
                 }
@@ -273,29 +252,29 @@ struct ConversationView: View {
             }
             guard let row = geometryStore.rows[id] else { continue }
             let bubble = geometryStore.bubbles[id] ?? row
-            let target = max(-geometryStore.topInset, geometryStore.offset + bubble.minY - screenY)
-            trace("SETTLE bubble=\(bubble.minY) want=\(screenY) offset=\(geometryStore.offset) target=\(target) max=\(geometryStore.maximumOffset)")
-            let extraSpace = target - geometryStore.maximumOffset
+            let target = max(-geometryStore.scroll.topInset, geometryStore.scroll.offset + bubble.minY - screenY)
+            trace("SETTLE bubble=\(bubble.minY) want=\(screenY) offset=\(geometryStore.scroll.offset) target=\(target) max=\(geometryStore.scroll.maximumOffset)")
+            let extraSpace = target - geometryStore.scroll.maximumOffset
             if extraSpace > 0.5 {
                 stableSamples = 0
                 withoutAnimation { anchorBottomSpace += extraSpace }
                 awaitingFooter = anchorBottomSpace
                 continue
             }
-            if abs(target - geometryStore.offset) > 0.5 {
+            if abs(target - geometryStore.scroll.offset) > 0.5 {
                 stableSamples = 0
-                withoutAnimation { position.scrollTo(y: target + geometryStore.topInset) }
+                withoutAnimation { position.scrollTo(y: target + geometryStore.scroll.topInset) }
             } else if let previousFrame, let previousMaximum,
                       abs(previousFrame.minY - bubble.minY) < 0.5,
                       abs(previousFrame.height - bubble.height) < 0.5,
-                      abs(previousMaximum - geometryStore.maximumOffset) < 0.5 {
+                      abs(previousMaximum - geometryStore.scroll.maximumOffset) < 0.5 {
                 stableSamples += 1
                 if stableSamples >= 3 { return true }
             } else {
                 stableSamples = 0
             }
             previousFrame = bubble
-            previousMaximum = geometryStore.maximumOffset
+            previousMaximum = geometryStore.scroll.maximumOffset
         }
         trace("SETTLE timed out before reaching the requested anchor")
         return false
@@ -306,7 +285,7 @@ struct ConversationView: View {
         transitionTask?.cancel()
         transitionTask = nil
         withoutAnimation { transition = nil }
-        isAtBottom = anchorBottomSpace < 0.5 && geometryStore.offset >= geometryStore.maximumOffset - 2
+        isAtBottom = anchorBottomSpace < 0.5 && geometryStore.scroll.offset >= geometryStore.scroll.maximumOffset - 2
         updateMessages(model.messages, followBottom: false)
         updateStickyTopic()
     }

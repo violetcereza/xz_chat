@@ -4,19 +4,12 @@ struct MessageComposerView: View {
     @State private var draft = ""
     @State private var draftTopic: String?
     @State private var isEditingTopic = false
-    @FocusState private var isMessageFocused: Bool
-    @Binding var isExternallyFocused: Bool
+    @FocusState.Binding var isMessageFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     let suggestedTopic: String
     let onSend: (_ text: String, _ topic: String) -> Void
-
-    init(suggestedTopic: String, isExternallyFocused: Binding<Bool>, onSend: @escaping (_ text: String, _ topic: String) -> Void) {
-        self._isExternallyFocused = isExternallyFocused
-        self.suggestedTopic = suggestedTopic
-        self.onSend = onSend
-    }
 
     private var topic: String { draftTopic ?? normalizedTopic(suggestedTopic) }
     private var showsTopic: Bool { isMessageFocused || !draft.isEmpty || isEditingTopic }
@@ -44,7 +37,10 @@ struct MessageComposerView: View {
                     }
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
-                messageField
+                ComposerMessageField(
+                    draft: $draft, isMessageFocused: $isMessageFocused,
+                    canSend: canSend, onSend: send
+                )
             }
             .glassEffect(composerGlass.interactive(), in: RoundedRectangle(cornerRadius: 22))
 
@@ -71,14 +67,10 @@ struct MessageComposerView: View {
             } else {
                 releaseTopicIfIdle()
             }
-            isExternallyFocused = focused
         }
         .onChange(of: draft) { _, value in
             if !value.isEmpty { pinTopic() }
             releaseTopicIfIdle()
-        }
-        .onChange(of: isExternallyFocused) { _, value in
-            isMessageFocused = value
         }
         .sheet(isPresented: $isEditingTopic, onDismiss: {
             isMessageFocused = true
@@ -88,37 +80,6 @@ struct MessageComposerView: View {
             }
             .presentationDetents([.height(180)])
             .presentationDragIndicator(.visible)
-        }
-    }
-
-    private var messageField: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            TextField("Message", text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.body)
-                .lineLimit(1...5)
-                .focused($isMessageFocused)
-                .padding(.vertical, 11)
-                .padding(.leading, 16)
-                .padding(.trailing, canSend ? 16 : 0)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .onKeyPress(.return, phases: .down) { press in
-                    // Let the editor insert Shift-Return at the current selection.
-                    guard !press.modifiers.contains(.shift) else { return .ignored }
-                    send()
-                    return .handled
-                }
-                .onKeyPress(.escape) {
-                    isMessageFocused = false
-                    return .handled
-                }
-
-            if !canSend {
-                Image(systemName: "mic")
-                    .font(.title2)
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-            }
         }
     }
 
@@ -149,5 +110,43 @@ struct MessageComposerView: View {
 struct MessageComposerView_Previews: PreviewProvider {
     static var previews: some View {
         ConversationPreview.previews
+    }
+}
+
+private struct ComposerMessageField: View {
+    @Binding var draft: String
+    @FocusState.Binding var isMessageFocused: Bool
+    let canSend: Bool
+    let onSend: () -> Void
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            TextField("Message", text: $draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .lineLimit(1...5)
+                .focused($isMessageFocused)
+                .padding(.vertical, 11)
+                .padding(.leading, 16)
+                .padding(.trailing, canSend ? 16 : 0)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .onKeyPress(.return, phases: .down) { press in
+                    // Let the editor insert Shift-Return at the current selection.
+                    guard !press.modifiers.contains(.shift) else { return .ignored }
+                    onSend()
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    isMessageFocused = false
+                    return .handled
+                }
+
+            if !canSend {
+                Image(systemName: "mic")
+                    .font(.title2)
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }

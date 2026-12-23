@@ -12,12 +12,12 @@ sources = [
     "Models/Message.swift",
     "Features/Conversation/Timeline/TimelinePresentation.swift",
     "Features/Conversation/Timeline/TimelineTransition.swift",
+    "Features/Conversation/Timeline/TimelineMeasurement.swift",
     "Features/Conversation/ConversationScrollState.swift",
     "Networking/ZulipAuthentication.swift",
     "Networking/AccountKeychain.swift",
     "Networking/ZulipClient.swift",
     "Features/Channels/ConnectionStore.swift",
-    "App/ZulipConfig.swift",
     "Models/Channel.swift",
     "Models/Topic.swift",
     "Support/Mock/MockData.swift",
@@ -29,6 +29,10 @@ with tempfile.TemporaryDirectory(prefix="xz-conversation-checks-") as directory:
     (package / "Tests/ConversationCoreTests").mkdir(parents=True)
     for source in sources:
         shutil.copy2(root / "XZ Chat" / source, package / "Sources/ConversationCore")
+    # Compile the actual default-server declaration without the SwiftUI app entry point.
+    app_source = (root / "XZ Chat/App/XZ_ChatApp.swift").read_text()
+    configuration = app_source.split("// MARK: - Default server\n", 1)[1]
+    (package / "Sources/ConversationCore/ZulipConfig.swift").write_text("import Foundation\n" + configuration)
     shutil.copy2(root / "Tests/ConversationCoreTests.swift", package / "Tests/ConversationCoreTests")
     if "--timeline-only" not in sys.argv:
         shutil.copy2(root / "Tests/AuthenticationTests.swift", package / "Tests/ConversationCoreTests")

@@ -26,11 +26,6 @@ extension Message {
 }
 
 extension ZulipClient {
-    /// Always serves mock data, regardless of ZulipConfig.useMockData.
-    static let preview = ZulipClient(
-        baseURL: URL(string: "https://example.invalid")!,
-        email: "preview@example.com",
-        apiKey: "preview",
-        useMock: true
-    )
+    /// Always serves offline data, independently of the selected connection.
+    static let preview = ZulipClient.mock(baseURL: URL(string: "https://example.invalid")!)
 }

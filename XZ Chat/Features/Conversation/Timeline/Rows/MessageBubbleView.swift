@@ -18,7 +18,7 @@ struct MessageBubbleView: View {
             if !joinsPrevious && !isOutgoing {
                 Text(message.sender_full_name)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(isOutgoing ? .white : senderColor)
+                    .foregroundStyle(senderColor)
             }
 
             let attributed = try? AttributedString(

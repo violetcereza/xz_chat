@@ -1,17 +1,18 @@
 - New features
-	- Unread status tracker
-	- Emoji
+      - Unread status tracker
+      - Emoji
 		- emoji reacts + msg interactions
 		- large emoji
 		- custom emoji
-	- Viewing media
-	- timeline reordering algorithm!!
-	- View user profile
-	- Notifications
-	- Sending voice messages
-	- sending media
-	- video call button
-	- DMs
+      - Viewing media
+      - timeline reordering algorithm!!
+      - View user profile
+      - Notifications
+      - Sending voice messages
+      - sending media
+      - video call button
+      - DMs
+      - Collate unread topics across servers in main view
 - UI improvements
 	- overall timeline caching and rendering toolkit for performance
 	  - A ScrollView with a LazyVStack would let SwiftUI own content sizing and keyboard adjustment, replacing much of our custom timeline offsets and settlement logic.

@@ -84,11 +84,11 @@ nonisolated private final class AuthenticationStub: URLProtocol, @unchecked Send
         let name = "XZChatTests.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        defaults.set(false, forKey: "useMockConnection")
+        defaults.set("configured", forKey: "connectionMode")
         let storage = MemoryCredentials()
         storage.account = PasswordAccount(serverURL: URL(string: "https://example.com/")!, email: "test@example.com", apiKey: "test", userID: 42)
         let store = ConnectionStore(defaults: defaults, storage: storage)
-        #expect(store.mode == .configured)
+        #expect(store.mode == .password)
         store.select(.password)
         #expect(store.client?.baseURL == storage.account?.serverURL)
         #expect(store.currentUserID == 42)
@@ -122,10 +122,10 @@ nonisolated private final class AuthenticationStub: URLProtocol, @unchecked Send
         #expect(store.errorMessage != nil)
         #expect(store.identity == initial)
         store.signIn(server: "example.com", username: "test@example.com", password: "test")
-        store.select(.configured)
+        store.select(.password)
         let selected = store.identity
         try await Task.sleep(for: .milliseconds(50))
-        #expect(store.mode == .configured)
+        #expect(store.mode == .password)
         #expect(store.identity == selected)
         #expect(storage.account == nil)
     }
